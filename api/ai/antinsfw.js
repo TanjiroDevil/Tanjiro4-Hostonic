@@ -13,11 +13,10 @@ export default async function handler(req, res) {
 
     if (imageUrl) {
         try {
-            // زيادة الـ timeout لضمان عدم حدوث الخطأ مرة أخرى ✨
             const imageResponse = await axios.get(imageUrl.trim(), {
                 responseType: 'arraybuffer',
-                timeout: 15000, // رفع الوقت إلى 15 ثانية
-                maxContentLength: 5 * 1024 * 1024, // حد أقصى 5 ميجا للصورة
+                timeout: 15000,
+                maxContentLength: 5 * 1024 * 1024,
                 headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
                     'Accept': 'image/*'
@@ -37,7 +36,7 @@ export default async function handler(req, res) {
                 { data: dataUrl },
                 { 
                     headers: { 'Content-Type': 'application/json' },
-                    timeout: 10000 // وقت انتظار لـ Nyckel أيضاً
+                    timeout: 10000 
                 }
             );
 
@@ -45,29 +44,35 @@ export default async function handler(req, res) {
             const translatedLabel = labelName === 'porn' ? 'محتوى غير لائق ⚠️' : 
                                   labelName === 'safe' ? 'محتوى آمن ✅' : labelName;
 
-            return res.status(200).json({
+            // الرد المنظم سطر بسطر 🙂✨
+            const responseData = {
                 status: "success",
                 prediction: translatedLabel,
                 accuracy: (nyckelResponse.data.confidence * 100).toFixed(2) + "%",
                 format: contentType.split('/')[1],
                 dev: "Tanjiro ✨"
-            });
+            };
+
+            return res.status(200).send(JSON.stringify(responseData, null, 4));
 
         } catch (error) {
-            // رسالة خطأ أكثر وضوحاً لمعرفة السبب
             let errorMessage = error.message;
             if (error.code === 'ECONNABORTED') errorMessage = "استغرق جلب الصورة وقتاً طويلاً جداً (Timeout) ⏱️";
             
-            return res.status(400).json({
+            const errorData = {
                 status: "error",
                 message: errorMessage
-            });
+            };
+
+            return res.status(400).send(JSON.stringify(errorData, null, 4));
         }
     }
 
-    return res.status(200).json({
+    const welcomeData = {
         api: "Tanjiro NSFW Detector",
         status: "Online 🙂✨",
         usage: `${req.headers.host}/api/ai/antinsfw?imageUrl=LINK`
-    });
+    };
+
+    return res.status(200).send(JSON.stringify(welcomeData, null, 4));
 }
