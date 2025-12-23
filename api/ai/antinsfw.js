@@ -1,6 +1,6 @@
-const axios = require('axios');
+import axios from 'axios';
 
-module.exports = async (req, res) => {
+export default async function handler(req, res) {
     // إعدادات الحماية والـ CORS
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -28,7 +28,8 @@ module.exports = async (req, res) => {
                 throw new Error(`الرابط لا يشير إلى صورة صالحة 🙂`);
             }
 
-            const base64Image = Buffer.from(imageResponse.data, 'binary').toString('base64');
+            // تحويل البيانات إلى Base64 بطريقة متوافقة مع ES Modules
+            const base64Image = Buffer.from(imageResponse.data).toString('base64');
             const dataUrl = `data:${contentType};base64,${base64Image}`;
 
             const nyckelResponse = await axios.post(
@@ -43,25 +44,25 @@ module.exports = async (req, res) => {
                                   labelName === 'safe' ? 'محتوى آمن ✅' : labelName;
 
             // الرد الاحترافي المختصر
-            return res.status(200).send(JSON.stringify({
+            return res.status(200).json({
                 status: "success",
                 prediction: translatedLabel,
                 accuracy: (nyckelResponse.data.confidence * 100).toFixed(2) + "%",
                 format: contentType.split('/')[1],
                 dev: "Tanjiro ✨"
-            }, null, 4));
+            });
 
         } catch (error) {
-            return res.status(400).send(JSON.stringify({
+            return res.status(400).json({
                 status: "error",
                 message: error.message
-            }, null, 4));
+            });
         }
     }
 
-    return res.status(200).send(JSON.stringify({
+    return res.status(200).json({
         api: "Tanjiro NSFW Detector",
         status: "Online 🙂✨",
-        usage: `${req.headers.host}/api?imageUrl=LINK`
-    }, null, 4));
-};
+        usage: `${req.headers.host}/api/ai/antinsfw?imageUrl=LINK`
+    });
+}
