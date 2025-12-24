@@ -35,6 +35,7 @@ export function Layout() {
               <div className="hidden md:flex items-center space-x-8">
                 <Link to="/" className="text-gray-300 hover:text-blue-500 transition-colors">Home</Link>
                 <Link to="/features" className="text-gray-300 hover:text-blue-500 transition-colors">Features</Link>
+                <Link to="/apis" className="text-gray-300 hover:text-blue-500 transition-colors">APIs</Link>
                 <Link to="/pricing" className="text-gray-300 hover:text-blue-500 transition-colors">Pricing</Link>
                 <Link to="/contact" className="text-gray-300 hover:text-blue-500 transition-colors">Contact</Link>
               </div>
@@ -82,6 +83,7 @@ export function Layout() {
                 <div className="px-2 pt-2 pb-3 space-y-1">
                   <Link to="/" className="block px-3 py-2 text-gray-300 hover:bg-gray-800 rounded-md">Home</Link>
                   <Link to="/features" className="block px-3 py-2 text-gray-300 hover:bg-gray-800 rounded-md">Features</Link>
+                  <Link to="/apis" className="block px-3 py-2 text-gray-300 hover:bg-gray-800 rounded-md">APIs</Link>
                   <Link to="/pricing" className="block px-3 py-2 text-gray-300 hover:bg-gray-800 rounded-md">Pricing</Link>
                   <Link to="/contact" className="block px-3 py-2 text-gray-300 hover:bg-gray-800 rounded-md">Contact</Link>
                   {user ? (

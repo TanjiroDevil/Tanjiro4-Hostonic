@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { HomePage } from './pages/HomePage';
 import { FeaturesPage } from './pages/FeaturesPage';
+import { APIsPage } from './pages/APIsPage';
 import { PricingPage } from './pages/PricingPage';
 import { ContactPage } from './pages/ContactPage';
 import { AuthPage } from './pages/AuthPage';
@@ -66,6 +67,7 @@ function App() {
       >
         <Route index element={<HomePage />} />
         <Route path="features" element={<FeaturesPage />} />
+        <Route path="apis" element={<APIsPage />} />
         <Route path="pricing" element={<PricingPage />} />
         <Route path="contact" element={<ContactPage />} />
         <Route path="profile" element={<ProfilePage />} />
