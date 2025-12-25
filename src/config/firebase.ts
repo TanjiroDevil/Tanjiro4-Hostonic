@@ -17,7 +17,7 @@ const app = initializeApp(firebaseConfig);
 // تفعيل حماية App Check باستخدام المعرف الخاص بك
 if (typeof window !== "undefined") {
   initializeAppCheck(app, {
-    provider: new ReCaptchaEnterpriseProvider('ضع_هنا_الـ_ID_الخاص_بالمفتاح'),
+    provider: new ReCaptchaEnterpriseProvider('6LeRmzYsAAAAAD1x037-S-syjW4_9LkoFsN-f6X-'),
     isTokenAutoRefreshEnabled: true
   });
 }
