@@ -1,88 +1,146 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Download, Zap, Gamepad2, Image, Search, Wrench, Copy, ExternalLink, ChevronRight } from 'lucide-react';
 import { SectionBackground } from '../components/SectionBackground';
 
-const apiCategories = [
-  {
-    id: 'downloader',
-    name: 'Downloader',
-    icon: Download,
-    description: 'Download and extract content from various sources with ease',
-    endpoints: [
-      { name: 'Instagram Posts', method: 'GET', path: '/api/download/instagram' },
-      { name: 'TikTok Videos', method: 'GET', path: '/api/download/tiktok' },
-      { name: 'YouTube Videos', method: 'GET', path: '/api/download/youtube' },
-      { name: 'Twitter Media', method: 'GET', path: '/api/download/twitter' },
-    ]
-  },
-  {
-    id: 'ai',
-    name: 'AI',
-    icon: Zap,
-    description: 'Leverage advanced AI models for intelligent processing',
-    endpoints: [
-      { name: 'Chat Completion', method: 'POST', path: '/api/ai/chat' },
-      { name: 'Image Analysis', method: 'POST', path: '/api/ai/analyze-image' },
-      { name: 'Text Generation', method: 'POST', path: '/api/ai/generate' },
-      { name: 'Sentiment Analysis', method: 'POST', path: '/api/ai/sentiment' },
-    ]
-  },
-  {
-    id: 'games',
-    name: 'Games',
-    icon: Gamepad2,
-    description: 'Game data, statistics, and integration endpoints',
-    endpoints: [
-      { name: 'Game Info', method: 'GET', path: '/api/games/info' },
-      { name: 'Leaderboard', method: 'GET', path: '/api/games/leaderboard' },
-      { name: 'Player Stats', method: 'GET', path: '/api/games/player-stats' },
-      { name: 'Match History', method: 'GET', path: '/api/games/matches' },
-    ]
-  },
-  {
-    id: 'images',
-    name: 'Images',
-    icon: Image,
-    description: 'Image processing, transformation, and enhancement tools',
-    endpoints: [
-      { name: 'Image Resize', method: 'POST', path: '/api/images/resize' },
-      { name: 'Image Filter', method: 'POST', path: '/api/images/filter' },
-      { name: 'Image Compress', method: 'POST', path: '/api/images/compress' },
-      { name: 'Image OCR', method: 'POST', path: '/api/images/ocr' },
-    ]
-  },
-  {
-    id: 'search',
-    name: 'Search',
-    icon: Search,
-    description: 'Powerful search and information retrieval APIs',
-    endpoints: [
-      { name: 'Web Search', method: 'GET', path: '/api/search/web' },
-      { name: 'Image Search', method: 'GET', path: '/api/search/images' },
-      { name: 'Video Search', method: 'GET', path: '/api/search/videos' },
-      { name: 'News Search', method: 'GET', path: '/api/search/news' },
-    ]
-  },
-  {
-    id: 'tools',
-    name: 'Tools',
-    icon: Wrench,
-    description: 'Utility and conversion tools for common tasks',
-    endpoints: [
-      { name: 'Unit Converter', method: 'GET', path: '/api/tools/convert' },
-      { name: 'QR Code Generator', method: 'POST', path: '/api/tools/qr-code' },
-      { name: 'URL Shortener', method: 'POST', path: '/api/tools/shorten-url' },
-      { name: 'Base64 Encoder', method: 'POST', path: '/api/tools/encode' },
-    ]
-  },
-];
+interface Endpoint {
+  id: string;
+  endpoint_name: string;
+  method: string;
+  path: string;
+}
+
+interface APICategory {
+  id: string;
+  category_name: string;
+  category_description: string;
+  icon_name: string;
+  endpoints?: Endpoint[];
+}
 
 interface CopiedState {
   [key: string]: boolean;
 }
 
+const STORAGE_KEY = 'tanjirodeveloper_apis';
+
+const iconMap: { [key: string]: React.ElementType } = {
+  'Download': Download,
+  'Zap': Zap,
+  'Gamepad2': Gamepad2,
+  'Image': Image,
+  'Search': Search,
+  'Wrench': Wrench,
+};
+
+const DEFAULT_APIS: APICategory[] = [
+  {
+    id: '1',
+    category_name: 'Downloader',
+    category_description: 'Download and extract content from various sources with ease',
+    icon_name: 'Download',
+    endpoints: [
+      { id: '1-1', endpoint_name: 'Instagram Posts', method: 'GET', path: '/api/download/instagram' },
+      { id: '1-2', endpoint_name: 'TikTok Videos', method: 'GET', path: '/api/download/tiktok' },
+      { id: '1-3', endpoint_name: 'YouTube Videos', method: 'GET', path: '/api/download/youtube' },
+      { id: '1-4', endpoint_name: 'Twitter Media', method: 'GET', path: '/api/download/twitter' },
+    ]
+  },
+  {
+    id: '2',
+    category_name: 'AI',
+    category_description: 'Leverage advanced AI models for intelligent processing',
+    icon_name: 'Zap',
+    endpoints: [
+      { id: '2-1', endpoint_name: 'Chat Completion', method: 'POST', path: '/api/ai/chat' },
+      { id: '2-2', endpoint_name: 'Image Analysis', method: 'POST', path: '/api/ai/analyze-image' },
+      { id: '2-3', endpoint_name: 'Text Generation', method: 'POST', path: '/api/ai/generate' },
+      { id: '2-4', endpoint_name: 'Sentiment Analysis', method: 'POST', path: '/api/ai/sentiment' },
+    ]
+  },
+  {
+    id: '3',
+    category_name: 'Games',
+    category_description: 'Game data, statistics, and integration endpoints',
+    icon_name: 'Gamepad2',
+    endpoints: [
+      { id: '3-1', endpoint_name: 'Game Info', method: 'GET', path: '/api/games/info' },
+      { id: '3-2', endpoint_name: 'Leaderboard', method: 'GET', path: '/api/games/leaderboard' },
+      { id: '3-3', endpoint_name: 'Player Stats', method: 'GET', path: '/api/games/player-stats' },
+      { id: '3-4', endpoint_name: 'Match History', method: 'GET', path: '/api/games/matches' },
+    ]
+  },
+  {
+    id: '4',
+    category_name: 'Images',
+    category_description: 'Image processing, transformation, and enhancement tools',
+    icon_name: 'Image',
+    endpoints: [
+      { id: '4-1', endpoint_name: 'Image Resize', method: 'POST', path: '/api/images/resize' },
+      { id: '4-2', endpoint_name: 'Image Filter', method: 'POST', path: '/api/images/filter' },
+      { id: '4-3', endpoint_name: 'Image Compress', method: 'POST', path: '/api/images/compress' },
+      { id: '4-4', endpoint_name: 'Image OCR', method: 'POST', path: '/api/images/ocr' },
+    ]
+  },
+  {
+    id: '5',
+    category_name: 'Search',
+    category_description: 'Powerful search and information retrieval APIs',
+    icon_name: 'Search',
+    endpoints: [
+      { id: '5-1', endpoint_name: 'Web Search', method: 'GET', path: '/api/search/web' },
+      { id: '5-2', endpoint_name: 'Image Search', method: 'GET', path: '/api/search/images' },
+      { id: '5-3', endpoint_name: 'Video Search', method: 'GET', path: '/api/search/videos' },
+      { id: '5-4', endpoint_name: 'News Search', method: 'GET', path: '/api/search/news' },
+    ]
+  },
+  {
+    id: '6',
+    category_name: 'Tools',
+    category_description: 'Utility and conversion tools for common tasks',
+    icon_name: 'Wrench',
+    endpoints: [
+      { id: '6-1', endpoint_name: 'Unit Converter', method: 'GET', path: '/api/tools/convert' },
+      { id: '6-2', endpoint_name: 'QR Code Generator', method: 'POST', path: '/api/tools/qr-code' },
+      { id: '6-3', endpoint_name: 'URL Shortener', method: 'POST', path: '/api/tools/shorten-url' },
+      { id: '6-4', endpoint_name: 'Base64 Encoder', method: 'POST', path: '/api/tools/encode' },
+    ]
+  },
+];
+
 export function APIsPage() {
-  const [copiedStates, setCopiedStates] = React.useState<CopiedState>({});
+  const [apiCategories, setApiCategories] = useState<APICategory[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [copiedStates, setCopiedStates] = useState<CopiedState>({});
+
+  useEffect(() => {
+    loadAPIs();
+
+    const handleApisUpdated = (event: any) => {
+      setApiCategories(event.detail);
+    };
+
+    window.addEventListener('apisUpdated', handleApisUpdated);
+
+    return () => {
+      window.removeEventListener('apisUpdated', handleApisUpdated);
+    };
+  }, []);
+
+  const loadAPIs = () => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        setApiCategories(JSON.parse(stored));
+      } else {
+        setApiCategories(DEFAULT_APIS);
+      }
+    } catch (error) {
+      console.error('Error loading APIs:', error);
+      setApiCategories(DEFAULT_APIS);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const copyToClipboard = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -91,6 +149,14 @@ export function APIsPage() {
       setCopiedStates(prev => ({ ...prev, [id]: false }));
     }, 2000);
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-gray-900 to-gray-950 flex items-center justify-center pt-20">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -125,7 +191,7 @@ export function APIsPage() {
         <SectionBackground />
         <div className="relative z-10 grid md:grid-cols-2 lg:grid-cols-3 gap-8">
           {apiCategories.map((category) => {
-            const IconComponent = category.icon;
+            const IconComponent = iconMap[category.icon_name] || Zap;
             return (
               <div
                 key={category.id}
@@ -137,57 +203,67 @@ export function APIsPage() {
                     <div className="bg-blue-500/20 p-2 rounded-lg group-hover:bg-blue-500/30 transition-colors">
                       <IconComponent className="h-6 w-6 text-blue-500" />
                     </div>
-                    <h3 className="text-2xl font-bold text-white">{category.name}</h3>
+                    <h3 className="text-2xl font-bold text-white">{category.category_name}</h3>
                   </div>
-                  <p className="text-gray-400 text-sm">{category.description}</p>
+                  <p className="text-gray-400 text-sm">{category.category_description}</p>
                 </div>
 
                 {/* Endpoints */}
                 <div className="p-6 space-y-3">
-                  {category.endpoints.map((endpoint, idx) => {
-                    const endpointId = `${category.id}-${idx}`;
-                    const methodColors: { [key: string]: string } = {
-                      'GET': 'bg-green-500/20 text-green-400',
-                      'POST': 'bg-blue-500/20 text-blue-400',
-                      'PUT': 'bg-yellow-500/20 text-yellow-400',
-                      'DELETE': 'bg-red-500/20 text-red-400',
-                    };
+                  {category.endpoints && category.endpoints.length > 0 ? (
+                    category.endpoints.map((endpoint, idx) => {
+                      const endpointId = `${category.id}-${idx}`;
+                      const methodColors: { [key: string]: string } = {
+                        'GET': 'bg-green-500/20 text-green-400',
+                        'POST': 'bg-blue-500/20 text-blue-400',
+                        'PUT': 'bg-yellow-500/20 text-yellow-400',
+                        'DELETE': 'bg-red-500/20 text-red-400',
+                      };
 
-                    return (
-                      <div
-                        key={idx}
-                        className="bg-gray-900/50 rounded-lg p-3 border border-gray-700/30 hover:border-blue-500/30 transition-all group/item"
-                      >
-                        <div className="flex items-start justify-between gap-2 mb-2">
-                          <div className="flex items-center gap-2 flex-1 min-w-0">
-                            <span className={`${methodColors[endpoint.method]} px-2 py-1 rounded text-xs font-mono font-bold whitespace-nowrap`}>
-                              {endpoint.method}
-                            </span>
-                            <span className="text-gray-300 text-sm truncate">{endpoint.name}</span>
+                      return (
+                        <div
+                          key={idx}
+                          className="bg-gray-900/50 rounded-lg p-3 border border-gray-700/30 hover:border-blue-500/30 transition-all group/item"
+                        >
+                          <div className="flex items-start justify-between gap-2 mb-2">
+                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                              <span className={`${methodColors[endpoint.method]} px-2 py-1 rounded text-xs font-mono font-bold whitespace-nowrap`}>
+                                {endpoint.method}
+                              </span>
+                              <span className="text-gray-300 text-sm truncate">{endpoint.endpoint_name}</span>
+                            </div>
+                            <button
+                              onClick={() => copyToClipboard(endpoint.path, endpointId)}
+                              className="text-gray-500 hover:text-blue-400 transition-colors opacity-0 group-hover/item:opacity-100"
+                              title="Copy endpoint"
+                            >
+                              {copiedStates[endpointId] ? (
+                                <span className="text-xs text-green-400">Copied!</span>
+                              ) : (
+                                <Copy className="h-4 w-4" />
+                              )}
+                            </button>
                           </div>
-                          <button
-                            onClick={() => copyToClipboard(endpoint.path, endpointId)}
-                            className="text-gray-500 hover:text-blue-400 transition-colors opacity-0 group-hover/item:opacity-100"
-                            title="Copy endpoint"
-                          >
-                            {copiedStates[endpointId] ? (
-                              <span className="text-xs text-green-400">Copied!</span>
-                            ) : (
-                              <Copy className="h-4 w-4" />
-                            )}
-                          </button>
+                          <code className="text-gray-400 text-xs font-mono block truncate bg-gray-950/50 px-2 py-1 rounded">
+                            {endpoint.path}
+                          </code>
                         </div>
-                        <code className="text-gray-400 text-xs font-mono block truncate bg-gray-950/50 px-2 py-1 rounded">
-                          {endpoint.path}
-                        </code>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  ) : (
+                    <p className="text-gray-400 text-sm">No endpoints yet</p>
+                  )}
                 </div>
               </div>
             );
           })}
         </div>
+
+        {apiCategories.length === 0 && (
+          <div className="relative z-10 text-center py-12">
+            <p className="text-gray-400 text-lg">No API categories available yet</p>
+          </div>
+        )}
       </section>
 
       {/* Code Example Section */}
