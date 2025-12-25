@@ -1,7 +1,7 @@
-import nDown from 'ndown';
+import axios from 'axios';
 
 export default async function handler(req, res) {
-    // إعدادات الهيدرز الخاصة بـ Tanjiro ✨
+    // إعدادات الهيدرز الخاصة بك ✨
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Content-Type', 'application/json');
@@ -9,38 +9,44 @@ export default async function handler(req, res) {
 
     if (req.method === 'OPTIONS') return res.status(200).end();
 
-    const url = req.query.url || (req.body && req.body.url);
+    const videoUrl = req.query.url || (req.body && req.body.url);
 
-    if (!url) {
-        return res.status(200).send(JSON.stringify({
-            api: "Tanjiro Multi-Downloader",
-            status: "Online 🙂✨",
-            supported: ["Facebook", "Instagram", "TikTok", "Twitter"],
-            usage: `${req.headers.host}/api/download/down?url=LINK`
-        }, null, 4));
-    }
+    if (videoUrl) {
+        try {
+            // استخدام API خارجي مستقر (يعمل كخلفية لسكربتك)
+            // هذا الـ API قوي جداً ويدعم فيسبوك، تيك توك، وإنستا
+            const response = await axios.get(`https://api.vreden.my.id/api/download/facebook?url=${encodeURIComponent(videoUrl.trim())}`);
+            
+            const result = response.data;
 
-    try {
-        // المكتبة ستحاول استخراج الرابط مهما كان نوعه
-        const result = await nDown(url.trim());
+            if (!result || result.status !== true) {
+                throw new Error("عذراً، لم نتمكن من جلب الفيديو، قد يكون خاصاً أو الرابط خاطئ 🙂");
+            }
 
-        if (!result || !result.status) {
-            throw new Error("لم نتمكن من استخراج روابط لهذا الرابط، تأكد من خصوصية الفيديو 🙂");
+            // تنسيق الرد بأسلوبك المنظم
+            const responseData = {
+                status: "success",
+                dev: "Tanjiro ✨",
+                title: result.result.title || "Facebook Video",
+                thumbnail: result.result.thumbnail,
+                urls: [
+                    { quality: "HD/SD", link: result.result.url }
+                ]
+            };
+
+            return res.status(200).send(JSON.stringify(responseData, null, 4));
+
+        } catch (error) {
+            return res.status(400).send(JSON.stringify({
+                status: "error",
+                message: error.message
+            }, null, 4));
         }
-
-        const responseData = {
-            status: "success",
-            dev: "Tanjiro ✨",
-            data: result.data // يحتوي على روابط التحميل والجودة
-        };
-
-        return res.status(200).send(JSON.stringify(responseData, null, 4));
-
-    } catch (error) {
-        return res.status(500).send(JSON.stringify({
-            status: "error",
-            dev: "Tanjiro ✨",
-            message: error.message
-        }, null, 4));
     }
+
+    return res.status(200).send(JSON.stringify({
+        api: "Tanjiro Video Downloader",
+        status: "Online 🙂✨",
+        usage: `${req.headers.host}/api/download/downn?url=LINK`
+    }, null, 4));
 }
