@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Users, Settings, LogOut, LayoutDashboard, Server } from 'lucide-react';
+import { Users, Settings, LogOut, LayoutDashboard, Server, Zap } from 'lucide-react';
 import { auth } from '../config/firebase';
 
 export function AdminLayout() {
@@ -48,6 +48,15 @@ export function AdminLayout() {
           >
             <Users className="h-5 w-5 mr-3" />
             Users
+          </Link>
+          <Link
+            to="/admin/apis"
+            className={`flex items-center px-6 py-3 text-gray-300 hover:bg-gray-800/50 transition-colors ${
+              isActive('/admin/apis') ? 'bg-blue-500/10 border-l-4 border-blue-500' : ''
+            }`}
+          >
+            <Zap className="h-5 w-5 mr-3" />
+            API Management
           </Link>
           <Link
             to="/admin/settings"

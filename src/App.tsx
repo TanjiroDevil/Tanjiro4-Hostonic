@@ -12,6 +12,7 @@ import { AdminLayout } from './components/AdminLayout';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { AdminUsers } from './pages/admin/AdminUsers';
 import { AdminSettings } from './pages/admin/AdminSettings';
+import { AdminAPIs } from './pages/admin/AdminAPIs';
 import { useAuthState } from 'react-firebase-hooks/auth';
 import { auth } from './config/firebase';
 
@@ -53,6 +54,7 @@ function App() {
       >
         <Route index element={<AdminDashboard />} />
         <Route path="users" element={<AdminUsers />} />
+        <Route path="apis" element={<AdminAPIs />} />
         <Route path="settings" element={<AdminSettings />} />
       </Route>
 
