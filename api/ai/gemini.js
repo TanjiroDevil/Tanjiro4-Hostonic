@@ -1,12 +1,3 @@
-جربته وظهر لي :
-{
-  "status": "error",
-  "message": "Request failed with status code 500"
-}
-
-
-تذكر هذه اخر كود عمل لدي ،اعتمده عندك في التعديلات القادمة:
-
 import axios from "axios";
 
 class GeminiAPI {
