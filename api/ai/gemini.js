@@ -1,80 +1,100 @@
 import axios from "axios";
 
+class GeminiAPI {
+  constructor() {
+    this.baseUrl =
+      "https://us-central1-infinite-chain-295909.cloudfunctions.net/gemini-proxy-staging-v1";
+    this.headers = {
+      accept: "*/*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+    };
+  }
+
+  async getData(imageUrl) {
+    const response = await axios.get(imageUrl.trim(), { 
+        responseType: "arraybuffer",
+        timeout: 15000 
+    });
+    return {
+      inline_data: {
+        mime_type: response.headers["content-type"],
+        data: Buffer.from(response.data, "binary").toString("base64"),
+      },
+    };
+  }
+
+  async chat({ prompt, imageUrl = null }) {
+    const parts = [];
+    if (imageUrl) {
+      const urls = Array.isArray(imageUrl) ? imageUrl : [imageUrl];
+      for (const url of urls) {
+        const imagePart = await this.getData(url);
+        parts.push(imagePart);
+      }
+    }
+    parts.push({ text: prompt });
+    const body = { contents: [{ parts }] };
+    const response = await axios.post(this.baseUrl, body, { headers: this.headers });
+    return response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  }
+}
+
 export default async function handler(req, res) {
-    // إعداد الهيدرز الأساسية
+    // إعداد الهيدرز كما في الكود المرجعي
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Content-Type', 'application/json');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
 
     if (req.method === 'OPTIONS') return res.status(200).end();
 
-    // جلب البيانات
+    // جلب البيانات من الـ Query أو الـ Body
     const prompt = req.query.prompt || (req.body && req.body.prompt);
     let imageUrl = req.query.imageUrl || (req.body && req.body.imageUrl);
 
-    // رسالة الترحيب في حال عدم وجود نص
     if (!prompt) {
-        return res.status(200).send(JSON.stringify({
+        const welcomeData = {
             api: "Gemini AI Chat",
             status: "Online 🙂✨",
-            usage: `?prompt=your_message&imageUrl=optional_link`,
+            usage: {
+                get: `${req.headers.host}${req.url.split('?')[0]}?prompt=hello&imageUrl=LINK`,
+                post: {
+                    prompt: "string",
+                    imageUrl: "string or array"
+                }
+            },
             dev: "Tanjiro ✨"
-        }, null, 4));
+        };
+        return res.status(200).send(JSON.stringify(welcomeData, null, 4));
     }
 
     try {
-        const parts = [];
-
-        // معالجة الصور إن وجدت
-        if (imageUrl) {
-            const urls = Array.isArray(imageUrl) ? imageUrl : [imageUrl];
-            for (const url of urls) {
-                try {
-                    const imgRes = await axios.get(url.trim(), { 
-                        responseType: "arraybuffer",
-                        timeout: 8000 
-                    });
-                    parts.push({
-                        inline_data: {
-                            mime_type: imgRes.headers["content-type"] || "image/jpeg",
-                            data: Buffer.from(imgRes.data).toString("base64"),
-                        },
-                    });
-                } catch (imgErr) {
-                    console.error("Image Fetch Error:", imgErr.message);
-                    // نتجاهل الصورة الفاشلة ونكمل النص فقط بدلاً من إسقاط السيرفر بالكامل
-                }
-            }
+        // معالجة روابط الصور إذا كانت مرسلة كنص مفصول بفاصلة في الـ GET
+        if (imageUrl && typeof imageUrl === "string" && imageUrl.includes(',')) {
+            imageUrl = imageUrl.split(',');
         }
 
-        parts.push({ text: prompt });
+        const gemini = new GeminiAPI();
+        const output = await gemini.chat({ prompt, imageUrl });
 
-        // إرسال الطلب لـ Gemini Proxy
-        const geminiRes = await axios.post(
-            "https://us-central1-infinite-chain-295909.cloudfunctions.net/gemini-proxy-staging-v1",
-            { contents: [{ parts }] },
-            { 
-                headers: { "Content-Type": "application/json" },
-                timeout: 30000 // مهلة 30 ثانية لـ Gemini
-            }
-        );
+        if (!output) throw new Error("لم يتم الحصول على استجابة من Gemini");
 
-        const output = geminiRes.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-        if (!output) throw new Error("لم يرجع Gemini أي نص");
-
-        return res.status(200).send(JSON.stringify({
+        const responseData = {
             status: "success",
+            message: "✅ تم الحصول على الرد بنجاح",
             response: output,
             dev: "Tanjiro ✨"
-        }, null, 4));
+        };
+
+        return res.status(200).send(JSON.stringify(responseData, null, 4));
 
     } catch (error) {
-        console.error("Main Error:", error.message);
-        return res.status(500).send(JSON.stringify({
+        const errorData = {
             status: "error",
-            message: "حدث خطأ أثناء المعالجة: " + error.message
-        }, null, 4));
+            message: error.message || "حدث خطأ غير متوقع"
+        };
+        return res.status(error.response?.status || 400).send(JSON.stringify(errorData, null, 4));
     }
 }
