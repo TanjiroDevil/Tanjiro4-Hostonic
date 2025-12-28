@@ -1,11 +1,16 @@
 import axios from "axios";
 import qs from "qs";
 
-// دالة فك تشفير Snapsave (تنفذ الـ eval الداخلي)
+// دالة فك التشفير المحسنة
 function decodeSnapsave(data) {
     try {
-        const _p = data.split('}(')[1].split('))')[0].split(',').map(s => s.trim().replace(/"/g, ''));
-        const [h, u, n, t, e, r] = _p;
+        const parts = data.split('}(')[1].split('))')[0].split(',');
+        const h = parts[0].trim().replace(/"/g, '');
+        const u = parseInt(parts[1]);
+        const n = parts[2].trim().replace(/"/g, '');
+        const t = parseInt(parts[3]);
+        const e = parseInt(parts[4]);
+        const r = parseInt(parts[5]);
 
         const _0xe76c = (d, e, f) => {
             var g = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/".split("");
@@ -34,7 +39,7 @@ function decodeSnapsave(data) {
         }
         return decodeURIComponent(escape(result));
     } catch (e) {
-        return data; // في حال الفشل نرجع الخام
+        return "";
     }
 }
 
@@ -45,35 +50,45 @@ class SnapsaveAPI {
             "accept": "*/*",
             "content-type": "application/x-www-form-urlencoded",
             "referer": "https://snapsave.app/",
-            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36",
-            "origin": "https://snapsave.app"
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36"
         };
     }
 
     async download(videoUrl) {
         try {
             const response = await axios.post(this.baseUrl, qs.stringify({ url: videoUrl }), { headers: this.headers });
-            
-            // فك التشفير
             const decodedHtml = decodeSnapsave(response.data);
             
-            // استخراج روابط الفيديو من الـ HTML المفكوك باستخدام Regex
+            if (!decodedHtml) throw new Error("فشل فك تشفير البيانات");
+
             const videoLinks = [];
-            const regex = /href=\\"(https?:\/\/[^\\"]+)\\"[^>]*>تحميل الفيديو ([\d\w\s]+)?/g;
-            let match;
-            while ((match = regex.exec(decodedHtml)) !== null) {
-                videoLinks.push({
-                    quality: match[2]?.trim() || "Unknown",
-                    url: match[1].replace(/&amp;/g, '&')
-                });
-            }
+            // Regex مطور لاستخراج الروابط والجودات بدقة
+            const linkRegex = /href=\\?"(https?:\/\/[^\\"\s]+)\\?"/g;
+            const qualityRegex = />(\d{3,4}p\s*(?:\(HD\))?|Render|تحميل)<\/a>/g;
+            
+            // استخراج كافة الروابط
+            let links = [...decodedHtml.matchAll(linkRegex)].map(m => m[1].replace(/\\/g, ''));
+            // استخراج كافة النصوص المرافقة (الجودات)
+            let qualities = [...decodedHtml.matchAll(qualityRegex)].map(m => m[1]);
+
+            links.forEach((link, index) => {
+                if (link.includes('token=') || link.includes('rapidcdn')) {
+                    videoLinks.push({
+                        quality: qualities[index] || "Download",
+                        url: link
+                    });
+                }
+            });
+
+            // إزالة الروابط المكررة
+            const uniqueResults = videoLinks.filter((v, i, a) => a.findIndex(t => t.url === v.url) === i);
 
             return {
-                title: "Snapsave Video",
-                results: videoLinks
+                title: "Snapsave Video Downloader",
+                results: uniqueResults
             };
         } catch (error) {
-            throw new Error(`Error: ${error.message}`);
+            throw new Error(`خطأ في الاستخراج: ${error.message}`);
         }
     }
 }
@@ -84,30 +99,15 @@ export default async function handler(req, res) {
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
 
     const videoUrl = req.query.url || (req.body && req.body.url);
-
     if (!videoUrl) {
-        return res.status(200).send(JSON.stringify({
-            api: "Snapsave Multi-Downloader",
-            status: "Online 🙂✨",
-            usage: "?url=LINK",
-            dev: "Tanjiro ✨"
-        }, null, 4));
+        return res.status(200).send(JSON.stringify({ status: "Online", usage: "?url=LINK" }, null, 4));
     }
 
     try {
         const snapsave = new SnapsaveAPI();
         const result = await snapsave.download(videoUrl);
-
-        return res.status(200).send(JSON.stringify({
-            status: "success",
-            ...result,
-            dev: "Tanjiro ✨"
-        }, null, 4));
-
+        return res.status(200).send(JSON.stringify({ status: "success", ...result, dev: "Tanjiro ✨" }, null, 4));
     } catch (error) {
-        return res.status(400).send(JSON.stringify({
-            status: "error",
-            message: error.message
-        }, null, 4));
+        return res.status(400).send(JSON.stringify({ status: "error", message: error.message }, null, 4));
     }
 }
