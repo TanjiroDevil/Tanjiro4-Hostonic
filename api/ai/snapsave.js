@@ -1,41 +1,44 @@
 import axios from "axios";
+import qs from "qs"; // ستحتاج لتثبيت مكتبة qs عبر npm install qs
 
 class SnapsaveAPI {
   constructor() {
-    this.baseUrl = "https://d.rapidcdn.app/v2";
+    this.baseUrl = "https://snapsave.app/action.php?lang=ar";
     this.headers = {
-      "Accept-Encoding": "identity",
-      "Referer": "https://snapsave.app/",
-      "User-Agent": "Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36",
-      "Host": "d.rapidcdn.app",
-      "Connection": "Keep-Alive"
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "referer": "https://snapsave.app/",
+      "user-agent": "Mozilla/5.0 (Linux; Android 12; V2029) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36",
+      "origin": "https://snapsave.app"
     };
   }
 
   async download(videoUrl) {
     try {
-      // إرسال الطلب بنفس الطريقة التي ظهرت في السكراب
-      // ملاحظة: Snapsave غالباً يتطلب معاملات معينة (Params) يتم إرسالها للـ /v2
-      // سنقوم هنا بإرسال الرابط المطلوب
-      const response = await axios.get(this.baseUrl, {
-        params: { url: videoUrl }, // هذا افتراض منطقي بناءً على عمل Snapsave
-        headers: this.headers,
-        responseType: 'json' 
+      // Snapsave يحتاج لإرسال الرابط داخل فورم (Form Data)
+      const data = qs.stringify({
+        'url': videoUrl.trim()
       });
 
+      const response = await axios.post(this.baseUrl, data, {
+        headers: this.headers,
+        timeout: 15000
+      });
+
+      // الموقع يرجع كود JavaScript يحتوي على البيانات، نحتاج لتنظيفه (اختياري حسب استجابة السيرفر)
+      if (!response.data) throw new Error("السيرفر لم يرسل بيانات");
+      
       return response.data;
     } catch (error) {
-      throw new Error(`فشل جلب البيانات من Snapsave: ${error.message}`);
+      throw new Error(`فشل جلب البيانات: ${error.response?.status || error.message}`);
     }
   }
 }
 
 export default async function handler(req, res) {
-    // إعداد الهيدرز الخاصة بـ Tanjiro Engine
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Content-Type', 'application/json');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
 
     if (req.method === 'OPTIONS') return res.status(200).end();
@@ -43,35 +46,29 @@ export default async function handler(req, res) {
     const videoUrl = req.query.url || (req.body && req.body.url);
 
     if (!videoUrl) {
-        const welcomeData = {
-            api: "Snapsave Video Downloader",
+        return res.status(200).send(JSON.stringify({
+            api: "Snapsave Downloader",
             status: "Online 🙂✨",
-            usage: {
-                get: `${req.headers.host}${req.url.split('?')[0]}?url=VIDEO_LINK`,
-            },
+            usage: `?url=LINK`,
             dev: "Tanjiro ✨"
-        };
-        return res.status(200).send(JSON.stringify(welcomeData, null, 4));
+        }, null, 4));
     }
 
     try {
         const snapsave = new SnapsaveAPI();
         const result = await snapsave.download(videoUrl);
 
-        const responseData = {
+        return res.status(200).send(JSON.stringify({
             status: "success",
-            message: "✅ تم استخراج روابط التحميل بنجاح",
+            message: "✅ تم استخراج البيانات",
             data: result,
             dev: "Tanjiro ✨"
-        };
-
-        return res.status(200).send(JSON.stringify(responseData, null, 4));
+        }, null, 4));
 
     } catch (error) {
-        const errorData = {
+        return res.status(400).send(JSON.stringify({
             status: "error",
-            message: error.message || "حدث خطأ غير متوقع"
-        };
-        return res.status(400).send(JSON.stringify(errorData, null, 4));
+            message: error.message
+        }, null, 4));
     }
 }
