@@ -1,16 +1,19 @@
 import axios from "axios";
 import qs from "qs";
 
-// دالة فك التشفير المحسنة
+/**
+ * دالة فك تشفير Snapsave (تنفذ خوارزمية فك الحماية التلقائية)
+ */
 function decodeSnapsave(data) {
     try {
+        // استخراج المعاملات من كود الـ JavaScript المشفر
         const parts = data.split('}(')[1].split('))')[0].split(',');
-        const h = parts[0].trim().replace(/"/g, '');
-        const u = parseInt(parts[1]);
-        const n = parts[2].trim().replace(/"/g, '');
-        const t = parseInt(parts[3]);
-        const e = parseInt(parts[4]);
-        const r = parseInt(parts[5]);
+        const h = parts[0].trim().replace(/"/g, ''); // النص المشفر
+        const u = parseInt(parts[1]);              // القيمة u
+        const n = parts[2].trim().replace(/"/g, ''); // مفتاح الاستبدال
+        const t = parseInt(parts[3]);              // القيمة t
+        const e = parseInt(parts[4]);              // القيمة e
+        const r = parseInt(parts[5]);              // القيمة r
 
         const _0xe76c = (d, e, f) => {
             var g = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/".split("");
@@ -39,7 +42,7 @@ function decodeSnapsave(data) {
         }
         return decodeURIComponent(escape(result));
     } catch (e) {
-        return "";
+        return ""; // في حال فشل فك التشفير
     }
 }
 
@@ -50,64 +53,94 @@ class SnapsaveAPI {
             "accept": "*/*",
             "content-type": "application/x-www-form-urlencoded",
             "referer": "https://snapsave.app/",
+            "origin": "https://snapsave.app",
             "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36"
         };
     }
 
     async download(videoUrl) {
         try {
-            const response = await axios.post(this.baseUrl, qs.stringify({ url: videoUrl }), { headers: this.headers });
-            const decodedHtml = decodeSnapsave(response.data);
+            // إرسال طلب POST لمحاكاة ضغط زر التحميل في الموقع
+            const response = await axios.post(this.baseUrl, qs.stringify({ url: videoUrl.trim() }), { 
+                headers: this.headers,
+                timeout: 15000 
+            });
             
-            if (!decodedHtml) throw new Error("فشل فك تشفير البيانات");
+            // فك تشفير استجابة السيرفر وتحويلها لـ HTML مقروء
+            const decodedHtml = decodeSnapsave(response.data);
+            if (!decodedHtml) throw new Error("تعذر فك تشفير بيانات الموقع.");
 
             const videoLinks = [];
-            // Regex مطور لاستخراج الروابط والجودات بدقة
+            // Regex مطور لاستخراج روابط التحميل المباشرة (CDN)
             const linkRegex = /href=\\?"(https?:\/\/[^\\"\s]+)\\?"/g;
-            const qualityRegex = />(\d{3,4}p\s*(?:\(HD\))?|Render|تحميل)<\/a>/g;
             
-            // استخراج كافة الروابط
-            let links = [...decodedHtml.matchAll(linkRegex)].map(m => m[1].replace(/\\/g, ''));
-            // استخراج كافة النصوص المرافقة (الجودات)
-            let qualities = [...decodedHtml.matchAll(qualityRegex)].map(m => m[1]);
+            let matches = [...decodedHtml.matchAll(linkRegex)];
 
-            links.forEach((link, index) => {
+            matches.forEach((match) => {
+                let link = match[1].replace(/\\/g, ''); // تنظيف الرابط من الـ Backslashes
+                
+                // التأكد من أن الرابط هو رابط تحميل فعلي (يحتوي على توكن أو سيرفر رابيد)
                 if (link.includes('token=') || link.includes('rapidcdn')) {
+                    // تحديد الجودة تلقائياً من اسم الملف
+                    let q = "SD";
+                    if (link.toLowerCase().includes("_hd.mp4") || link.includes("720") || link.includes("1080")) {
+                        q = "HD";
+                    }
+
                     videoLinks.push({
-                        quality: qualities[index] || "Download",
+                        quality: q,
                         url: link
                     });
                 }
             });
 
-            // إزالة الروابط المكررة
+            // إزالة الروابط المكررة إن وجدت
             const uniqueResults = videoLinks.filter((v, i, a) => a.findIndex(t => t.url === v.url) === i);
 
             return {
-                title: "Snapsave Video Downloader",
                 results: uniqueResults
             };
         } catch (error) {
-            throw new Error(`خطأ في الاستخراج: ${error.message}`);
+            throw new Error(error.message);
         }
     }
 }
 
 export default async function handler(req, res) {
+    // إعداد الهيدرز الاحترافية لـ Tanjiro Engine
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
 
+    if (req.method === 'OPTIONS') return res.status(200).end();
+
     const videoUrl = req.query.url || (req.body && req.body.url);
+
     if (!videoUrl) {
-        return res.status(200).send(JSON.stringify({ status: "Online", usage: "?url=LINK" }, null, 4));
+        return res.status(200).send(JSON.stringify({
+            api: "Snapsave Multi-Downloader",
+            status: "Online 🙂✨",
+            usage: "?url=رابط_الفيديو",
+            dev: "Tanjiro ✨"
+        }, null, 4));
     }
 
     try {
         const snapsave = new SnapsaveAPI();
-        const result = await snapsave.download(videoUrl);
-        return res.status(200).send(JSON.stringify({ status: "success", ...result, dev: "Tanjiro ✨" }, null, 4));
+        const data = await snapsave.download(videoUrl);
+
+        return res.status(200).send(JSON.stringify({
+            status: "success",
+            title: "Snapsave Video Downloader",
+            ...data,
+            dev: "Tanjiro ✨"
+        }, null, 4));
+
     } catch (error) {
-        return res.status(400).send(JSON.stringify({ status: "error", message: error.message }, null, 4));
+        return res.status(400).send(JSON.stringify({
+            status: "error",
+            message: error.message
+        }, null, 4));
     }
 }
