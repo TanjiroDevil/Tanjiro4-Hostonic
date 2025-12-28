@@ -100,7 +100,7 @@ export default async function handler(req, res) {
 
     const videoUrl = req.query.url || (req.body && req.body.url);
     if (!videoUrl) {
-        return res.status(200).send(JSON.stringify({ status: "Online", usage: "?url=LINK" }, null, 4));
+        return res.status(200).send(JSON.stringify({ status: "Online ✅", title: "Snaptube Video Downloader", usage: "?url=LINK", Developer: "Tanjiro ✨" }, null, 4));
     }
 
     try {
