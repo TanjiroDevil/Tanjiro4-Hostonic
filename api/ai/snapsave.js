@@ -75,7 +75,7 @@ class SnapsaveAPI {
                 if (link.includes('token=') || link.includes('rapidcdn')) {
                     videoLinks.push({
                         quality: qualities[index] || "Download",
-t                        url: link
+                        url: link
                     });
                 }
             });
@@ -84,7 +84,7 @@ t                        url: link
             const uniqueResults = videoLinks.filter((v, i, a) => a.findIndex(t => t.url === v.url) === i);
 
             return {
-                title: "SnapTube Video Downloader",
+                title: "Snapsave Video Downloader",
                 results: uniqueResults
             };
         } catch (error) {
