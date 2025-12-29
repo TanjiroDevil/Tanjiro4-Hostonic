@@ -84,7 +84,7 @@ class SnapsaveAPI {
             const uniqueResults = videoLinks.filter((v, i, a) => a.findIndex(t => t.url === v.url) === i);
 
             return {
-                title: "Snapsave Video Downloader",
+                title: "SnapTube Video Downloader",
                 results: uniqueResults
             };
         } catch (error) {
