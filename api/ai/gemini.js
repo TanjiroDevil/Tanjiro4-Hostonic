@@ -23,7 +23,6 @@ class GeminiAPI {
         },
       };
     } catch (e) {
-      // إذا فشل جلب الصورة، نرجع null بدلاً من إيقاف الكود بالكامل
       return null;
     }
   }
@@ -43,7 +42,6 @@ class GeminiAPI {
 
     parts.push({ text: prompt });
 
-    // عدنا للهيكل البسيط بدون تحديد الموديل لأنه يسبب خطأ 500 في هذا البروكسي
     const body = { contents: [{ parts }] };
 
     const response = await axios.post(this.baseUrl, body, { headers: this.headers });
@@ -63,10 +61,23 @@ export default async function handler(req, res) {
     let imageUrl = req.query.imageUrl || (req.body && req.body.imageUrl);
 
     if (!prompt) {
+        // تم تعديل هذا الجزء لإظهار معلومات الاستخدام بشكل مرتب
         return res.status(200).send(JSON.stringify({
             api: "Gemini AI Chat",
             status: "Online 🙂✨",
-            dev: "Tanjiro ✨"
+            dev: "Tanjiro ✨",
+            usage: {
+                endpoint: "https://tanjirodev.online/api/ai/gemini",
+                methods: ["GET", "POST"],
+                parameters: {
+                    prompt: "Your question or message (required)",
+                    imageUrl: "URL of the image to analyze (optional)"
+                },
+                examples: {
+                    text_only: "https://tanjirodev.online/api/ai/gemini?prompt=hello",
+                    with_image: "https://tanjirodev.online/api/ai/gemini?prompt=what is in this image?&imageUrl=https://example.com/image.jpg"
+                }
+            }
         }, null, 4));
     }
 
@@ -87,7 +98,6 @@ export default async function handler(req, res) {
         }, null, 4));
 
     } catch (error) {
-        // إذا كان الخطأ 500، فغالباً البروكسي لا يدعم الصور حالياً
         const isImageError = imageUrl ? " (قد يكون السبب عدم دعم الصور في البروكسي)" : "";
         return res.status(error.response?.status || 500).send(JSON.stringify({
             status: "error",
