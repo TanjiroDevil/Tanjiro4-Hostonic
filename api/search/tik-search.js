@@ -1,97 +1,136 @@
-import axios from "axios";
+import axios from 'axios';
 
-const client = axios.create({
-  timeout: 8000,
-  headers: {
-    "User-Agent":
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-  },
-  withCredentials: true,
-  validateStatus: () => true
-});
-
-export default async function handler(req, res) {
-  res.setHeader("Content-Type", "application/json");
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  res.setHeader("X-Powered-By", "Tanjiro-Engine");
-  if (req.method === "OPTIONS") return res.status(200).end();
-
-  try {
-    const q = req.query.q || req.body?.q;
-    if (!q) {
-      return res.json({
-        status: "online",
-        api: "TikTok Video Search API",
-        example: "/api/tiktok-search?q=anime"
-      });
+class TikTokScraper {
+    constructor() {
+        this.axiosInstance = axios.create({
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.9',
+            },
+            timeout: 10000,
+        });
     }
 
-    // 1) طلب تمهيدي للحصول على msToken
-    const pre = await client.get("https://www.tiktok.com/");
-    const setCookie = pre.headers["set-cookie"] || [];
-    const msToken = (setCookie.find(c => c.startsWith("msToken=")) || "")
-      .split(";")[0]
-      .replace("msToken=", "");
-
-    if (!msToken) {
-      return res.status(503).json({
-        success: false,
-        error: "Failed to obtain msToken (TikTok session)"
-      });
-    }
-
-    // 2) طلب البحث الحقيقي
-    const params = {
-      keyword: q,
-      offset: 0,
-      count: 10,
-      source: "normal_search",
-      is_pull_refresh: 1,
-      sort_type: 0,
-      msToken,
-
-      // سياق جهاز (مهم)
-      aid: 1988,
-      app_name: "tiktok_web",
-      device_platform: "web",
-      region: "US",
-      language: "en"
-    };
-
-    const search = await client.get(
-      "https://www.tiktok.com/api/search/general/full/",
-      { params }
-    );
-
-    const items = search.data?.data || [];
-    const videos = items
-      .filter(i => i.item?.type === 1 && i.item?.aweme_info)
-      .map(i => {
-        const v = i.item.aweme_info;
-        return {
-          video_id: v.aweme_id,
-          description: v.desc,
-          author: v.author?.unique_id,
-          video_url: `https://www.tiktok.com/@${v.author?.unique_id}/video/${v.aweme_id}`,
-          play_url: v.video?.play_addr?.url_list?.[0],
-          cover: v.video?.cover?.url_list?.[0]
+    /**
+     * Extracts variables from the HTML script content using Regex
+     * @param {string} html 
+     * @returns {object}
+     */
+    extractData(html) {
+        const results = {};
+        
+        // Improved Regex patterns to handle both single and double quotes
+        const patterns = {
+            app_link: /var app_link\s*=\s*['"](.*?)['"];/,
+            full_package_name: /var full_package_name\s*=\s*['"](.*?)['"];/,
+            package_name: /var package_name\s*=\s*['"](.*?)['"];/,
+            store_link: /var store_link\s*=\s*['"](.*?)['"];/,
+            referrer: /var referrer\s*=\s*['"](.*?)['"];/
         };
-      });
 
-    return res.json({
-      success: true,
-      keyword: q,
-      count: videos.length,
-      videos
-    });
-  } catch (e) {
-    return res.status(500).json({
-      success: false,
-      error: e.message
-    });
-  }
+        for (const [key, pattern] of Object.entries(patterns)) {
+            const match = html.match(pattern);
+            results[key] = match ? match[1] : null;
+        }
+
+        // Logic from the original script to determine package_name if not directly found
+        if (!results.package_name && results.full_package_name) {
+            const full_package_name = results.full_package_name;
+            const index_of_last_dash = full_package_name.lastIndexOf('-');
+            results.package_name = index_of_last_dash < 0 ? full_package_name : full_package_name.slice(0, index_of_last_dash);
+        }
+
+        // Construct intentUrl if possible
+        if (results.app_link && results.package_name) {
+            const parts = results.app_link.split('://');
+            const scheme = parts.shift();
+            const data = parts.join('://');
+            const appsflyer_click_ts = Date.now();
+            const store_link_encoded = encodeURI(results.store_link || '');
+            
+            results.intentUrl = `intent://${data}#Intent;scheme=${scheme};package=${results.package_name};S.browser_fallback_url=${store_link_encoded};S.market_referrer=${results.referrer || ''};l.appsflyer_click_ts=${appsflyer_click_ts};end`;
+        }
+
+        return results;
+    }
+
+    /**
+     * Main scrape function
+     * @param {string} url 
+     * @returns {Promise<object>}
+     */
+    async scrape(url) {
+        try {
+            if (!url) throw new Error('URL is required');
+            if (!url.includes('onelink.me')) throw new Error('Invalid URL. Must be a onelink.me URL');
+
+            const response = await this.axiosInstance.get(url);
+            const data = this.extractData(response.data);
+
+            if (!data.app_link) {
+                throw new Error('Failed to extract data from the provided URL');
+            }
+
+            return {
+                success: true,
+                timestamp: new Date().toISOString(),
+                data
+            };
+        } catch (error) {
+            return {
+                success: false,
+                error: error.message || 'An unexpected error occurred during scraping'
+            };
+        }
+    }
+}
+
+/**
+ * Vercel Serverless Function Handler
+ */
+export default async function handler(req, res) {
+    // Set CORS Headers
+    res.setHeader('Access-Control-Allow-Credentials', true);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
+    res.setHeader(
+        'Access-Control-Allow-Headers',
+        'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
+    );
+    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
+    res.setHeader('Content-Type', 'application/json');
+
+    if (req.method === 'OPTIONS') {
+        res.status(200).end();
+        return;
+    }
+
+    // Merge query and body inputs
+    const inputs = { ...req.query, ...req.body };
+    const { url } = inputs;
+
+    // Show info page if no URL is provided
+    if (!url) {
+        const info = {
+            status: "online",
+            engine: "Tanjiro-Engine",
+            usage: {
+                endpoint: "/api",
+                method: "GET or POST",
+                params: {
+                    url: "The AppsFlyer onelink.me URL to scrape"
+                },
+                example: `${req.headers.host || 'localhost'}/api?url=https://snssdk1233.onelink.me/bIdt?...`
+            },
+            author: "TanjiroDev"
+        };
+        return res.status(200).send(JSON.stringify(info, null, 4));
+    }
+
+    const scraper = new TikTokScraper();
+    const result = await scraper.scrape(url);
+
+    const statusCode = result.success ? 200 : 400;
+    res.status(statusCode).send(JSON.stringify(result, null, 4));
 }
