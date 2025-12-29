@@ -61,22 +61,13 @@ export default async function handler(req, res) {
     let imageUrl = req.query.imageUrl || (req.body && req.body.imageUrl);
 
     if (!prompt) {
-        // تم تعديل هذا الجزء لإظهار معلومات الاستخدام بشكل مرتب
         return res.status(200).send(JSON.stringify({
             api: "Gemini AI Chat",
             status: "Online 🙂✨",
             dev: "Tanjiro ✨",
             usage: {
-                endpoint: "https://tanjirodev.online/api/ai/gemini",
-                methods: ["GET", "POST"],
-                parameters: {
-                    prompt: "Your question or message (required)",
-                    imageUrl: "URL of the image to analyze (optional)"
-                },
-                examples: {
-                    text_only: "https://tanjirodev.online/api/ai/gemini?prompt=hello",
-                    with_image: "https://tanjirodev.online/api/ai/gemini?prompt=what is in this image?&imageUrl=https://example.com/image.jpg"
-                }
+                example: "https://tanjirodev.online/api/ai/gemini?prompt=مرحبا",
+                query: ["prompt", "imageUrl"]
             }
         }, null, 4));
     }
