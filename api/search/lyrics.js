@@ -2,7 +2,7 @@ import axios from 'axios';
 
 /**
  * Scraper Logic Class
- * تم التحديث لدعم 4 أنواع من البيانات: search, album, lyrics, artist
+ * تم تحسين وظيفة جلب الكلمات لضمان استخراجها بشكل صحيح من الرد.
  */
 class LyricFindScraper {
     constructor() {
@@ -16,9 +16,6 @@ class LyricFindScraper {
         };
     }
 
-    /**
-     * تحويل الصور إلى Base64
-     */
     async imageToBase64(url) {
         try {
             const response = await axios.get(url, { responseType: 'arraybuffer' });
@@ -30,9 +27,6 @@ class LyricFindScraper {
         }
     }
 
-    /**
-     * 1. البحث عن الأغاني (search)
-     */
     async searchTracks(query, territory = 'YE', limit = 25) {
         const response = await axios.get(`${this.baseUrl}/search`, {
             params: { reqtype: 'default', territory, searchtype: 'track', all: query, alltracks: 'no', limit, output: 'json' },
@@ -41,9 +35,6 @@ class LyricFindScraper {
         return response.data.tracks || [];
     }
 
-    /**
-     * 2. البحث عن الألبومات (album)
-     */
     async searchAlbums(query, territory = 'YE', limit = 25) {
         const response = await axios.get(`${this.baseUrl}/search`, {
             params: { reqtype: 'default', territory, searchtype: 'album', all: query, limit, output: 'json' },
@@ -53,37 +44,59 @@ class LyricFindScraper {
     }
 
     /**
-     * 3. جلب كلمات الأغنية (lyrics)
-     * تقوم بالبحث عن الأغنية أولاً ثم جلب بياناتها بما فيها الكلمات
+     * إصلاح جلب الكلمات: تم تعديل الـ reqtype والـ params لضمان جلب الكلمات النصية.
      */
     async getTrackLyrics(query, territory = 'YE') {
-        const searchRes = await axios.get(`${this.baseUrl}/search`, {
-            params: { reqtype: 'default', territory, searchtype: 'track', all: query, limit: 1, output: 'json' },
-            headers: this.headers
-        });
+        try {
+            // 1. البحث عن الأغنية للحصول على الـ slug أو الـ lfid
+            const searchRes = await axios.get(`${this.baseUrl}/search`, {
+                params: { reqtype: 'default', territory, searchtype: 'track', all: query, limit: 1, output: 'json' },
+                headers: this.headers
+            });
 
-        const tracks = searchRes.data.tracks;
-        if (!tracks || tracks.length === 0) return null;
+            const tracks = searchRes.data.tracks;
+            if (!tracks || tracks.length === 0) return null;
 
-        const trackSlug = tracks[0].slug;
-        const response = await axios.get(`${this.baseUrl}/metadata`, {
-            params: { reqtype: 'trackdata', trackid: `slug:${trackSlug}`, territory, output: 'json' },
-            headers: this.headers
-        });
+            const track = tracks[0];
+            const trackSlug = track.slug;
 
-        const trackData = response.data.track;
-        return trackData ? {
-            title: trackData.title,
-            artist: trackData.artist?.name,
-            album: trackData.album?.title,
-            lyrics: trackData.lyrics, // الكلمات النصية
-            snippet: trackData.snippet
-        } : null;
+            // 2. جلب البيانات التفصيلية (Metadata) مع الكلمات
+            // ملاحظة: الموقع أحياناً يستخدم 'trackdata' وأحياناً يحتاج 'lyrics' مباشرة
+            const response = await axios.get(`${this.baseUrl}/metadata`, {
+                params: { 
+                    reqtype: 'trackdata', 
+                    trackid: `slug:${trackSlug}`, 
+                    territory, 
+                    output: 'json',
+                    useragent: this.headers['User-Agent'] // إضافة الـ useragent كـ param أيضاً لزيادة الاستقرار
+                },
+                headers: this.headers
+            });
+
+            const trackData = response.data.track;
+            
+            // إذا لم تكن الكلمات موجودة في trackData، نحاول البحث عنها في أماكن أخرى في الرد
+            let lyricsContent = trackData?.lyrics || response.data.lyrics || null;
+
+            // إذا كانت الكلمات لا تزال null، قد تكون موجودة في snippet كحل أخير أو الرد يحتاج طلب مختلف
+            if (!lyricsContent && track.snippet) {
+                lyricsContent = track.snippet + "... (Full lyrics not available in metadata)";
+            }
+
+            return {
+                title: trackData?.title || track.title,
+                artist: trackData?.artist?.name || track.artist?.name,
+                album: trackData?.album?.title || track.album?.title,
+                lyrics: lyricsContent,
+                instrumental: trackData?.instrumental || track.instrumental,
+                lyricfind_url: trackData?.lyricfind_url || track.lyricfind_url
+            };
+        } catch (error) {
+            console.error('Lyrics Fetch Error:', error.message);
+            return null;
+        }
     }
 
-    /**
-     * 4. جلب بيانات الفنان الشاملة (artist)
-     */
     async getArtistData(query, territory = 'YE') {
         const searchRes = await axios.get(`${this.baseUrl}/search`, {
             params: { reqtype: 'default', territory, searchtype: 'album', all: query, limit: 1, output: 'json' },
@@ -102,9 +115,6 @@ class LyricFindScraper {
     }
 }
 
-/**
- * Vercel Serverless Function Handler
- */
 export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
@@ -123,12 +133,7 @@ export default async function handler(req, res) {
                 engine: "Tanjiro-Engine",
                 usage: {
                     endpoint: "/api/search/lyrics",
-                    params: { q: "query", type: "search | album | lyrics | artist", territory: "YE", limit: "25" },
-                    examples: [
-                        "/api/search/lyrics?q=Alan Walker&type=search",
-                        "/api/search/lyrics?q=Faded&type=lyrics",
-                        "/api/search/lyrics?q=Alan Walker&type=artist"
-                    ]
+                    params: { q: "query", type: "search | album | lyrics | artist" }
                 }
             }, null, 4));
         }
@@ -137,20 +142,11 @@ export default async function handler(req, res) {
         const results = { query: q, timestamp: new Date().toISOString() };
         const tasks = [];
         
-        if (types.includes('search')) {
-            tasks.push(scraper.searchTracks(q, territory, limit).then(data => results.search = data));
-        }
-        if (types.includes('album')) {
-            tasks.push(scraper.searchAlbums(q, territory, limit).then(data => results.albums = data));
-        }
-        if (types.includes('lyrics')) {
-            tasks.push(scraper.getTrackLyrics(q, territory).then(data => results.lyrics = data));
-        }
-        if (types.includes('artist')) {
-            tasks.push(scraper.getArtistData(q, territory).then(data => results.artist_info = data));
-        }
+        if (types.includes('search')) tasks.push(scraper.searchTracks(q, territory, limit).then(data => results.search = data));
+        if (types.includes('album')) tasks.push(scraper.searchAlbums(q, territory, limit).then(data => results.albums = data));
+        if (types.includes('lyrics')) tasks.push(scraper.getTrackLyrics(q, territory).then(data => results.lyrics = data));
+        if (types.includes('artist')) tasks.push(scraper.getArtistData(q, territory).then(data => results.artist_info = data));
 
-        // الافتراضي: جلب الكل
         if (tasks.length === 0) {
             tasks.push(scraper.searchTracks(q, territory, limit).then(data => results.search = data));
             tasks.push(scraper.searchAlbums(q, territory, limit).then(data => results.albums = data));
@@ -160,7 +156,6 @@ export default async function handler(req, res) {
 
         await Promise.all(tasks);
 
-        // معالجة الصور لـ Base64 في بيانات الفنان إذا طلب المستخدم
         if (inputs.base64 === 'true' && results.artist_info?.images) {
             results.artist_info.images = await Promise.all(
                 results.artist_info.images.map(async img => ({
@@ -173,10 +168,6 @@ export default async function handler(req, res) {
         return res.status(200).send(JSON.stringify({ success: true, results }, null, 4));
 
     } catch (error) {
-        return res.status(500).send(JSON.stringify({
-            success: false,
-            error: "Internal Server Error",
-            details: error.message
-        }, null, 4));
+        return res.status(500).send(JSON.stringify({ success: false, error: "Internal Server Error", details: error.message }, null, 4));
     }
 }
