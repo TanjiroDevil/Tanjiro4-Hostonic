@@ -11,35 +11,33 @@ class LyricFindEngine {
         };
     }
 
-    // محرك البحث لجلب قائمة الأغاني
-    async searchTracks(query) {
+    // 1. البحث عن أغاني (Tracks) أو ألبومات (Albums)
+    async search(query, searchType = 'track') {
         try {
             const response = await axios.get(`${this.apiBase}/search`, {
                 params: {
                     reqtype: 'default',
                     territory: 'YE',
-                    searchtype: 'track', // تم استخراجه من طلبك الثالث
+                    searchtype: searchType, // 'track' أو 'album'
                     all: query,
-                    limit: 10,
+                    limit: 25,
                     output: 'json'
                 },
                 headers: this.headers
             });
-            return response.data.tracks || [];
+            return response.data;
         } catch (error) {
             throw new Error(`Search Error: ${error.message}`);
         }
     }
 
-    // جلب كلمات الأغنية بناءً على الـ Slug أو الـ ID
-    async getLyrics(trackSlug) {
+    // 2. جلب الكلمات (Lyrics) - التعديل الجوهري هنا
+    async getLyrics(slug) {
         try {
-            // موقع LyricFind غالباً يدمج الكلمات في طلب الـ Metadata أو صفحة العرض
-            // بناءً على الرابط في طلبك: https://lyrics.lyricfind.com/lyrics/track-slug
             const response = await axios.get(`${this.apiBase}/metadata`, {
                 params: {
-                    reqtype: 'lyrics',
-                    trackid: `slug:${trackSlug}`,
+                    reqtype: 'default', // الموقع يستخدم default لجلب البيانات الأساسية ومنها الكلمات
+                    trackid: `slug:${slug}`,
                     territory: 'YE',
                     output: 'json'
                 },
@@ -50,52 +48,81 @@ class LyricFindEngine {
             throw new Error(`Lyrics Fetch Error: ${error.message}`);
         }
     }
+
+    // 3. جلب بيانات الفنان (Artist Info)
+    async getArtist(slug) {
+        try {
+            const response = await axios.get(`${this.apiBase}/metadata`, {
+                params: {
+                    reqtype: 'artistdata',
+                    artistid: `slug:${slug}`,
+                    territory: 'YE',
+                    output: 'json'
+                },
+                headers: this.headers
+            });
+            return response.data;
+        } catch (error) {
+            throw new Error(`Artist Fetch Error: ${error.message}`);
+        }
+    }
 }
 
 export default async function handler(req, res) {
-    // ترويسات CORS والاحترافية
+    // ترويسات الاستجابة الاحترافية
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
     res.setHeader('Content-Type', 'application/json');
 
     const engine = new LyricFindEngine();
-    const queryData = { ...req.query, ...req.body };
-    const { q, type } = queryData;
+    const data = { ...req.query, ...req.body };
+    const { q, type } = data;
 
-    // واجهة المعلومات البسيطة
+    // واجهة ترحيبية وتعليمات الاستخدام
     if (!q) {
         return res.status(200).send(JSON.stringify({
-            status: "Online",
+            status: "active",
             engine: "Tanjiro-Engine",
-            endpoints: {
-                search: "/api/lyrics?q=اسم الاغنية",
-                details: "/api/lyrics?q=slug-name&type=lyrics"
+            usage: {
+                search_track: "/api/lyrics?q=name&type=search",
+                search_album: "/api/lyrics?q=name&type=album",
+                get_lyrics: "/api/lyrics?q=track-slug&type=lyrics",
+                get_artist: "/api/lyrics?q=artist-slug&type=artist"
             }
         }, null, 4));
     }
 
     try {
         let result;
-        if (type === 'lyrics') {
-            // إذا طلب الكلمات مباشرة باستخدام الـ slug
-            result = await engine.getLyrics(q);
-        } else {
-            // البحث الافتراضي
-            const tracks = await engine.searchTracks(q);
-            result = {
-                total: tracks.length,
-                results: tracks.map(t => ({
-                    title: t.title,
-                    artist: t.artist.name,
-                    slug: t.slug, // سنستخدم هذا لجلب الكلمات لاحقاً
-                    snippet: t.snippet,
-                    image: `https://lyrics.lyricfind.com/${t.album?.coverArt}`
-                }))
-            };
+
+        switch (type) {
+            case 'search':
+                result = await engine.search(q, 'track');
+                break;
+            case 'album':
+                result = await engine.search(q, 'album');
+                break;
+            case 'lyrics':
+                result = await engine.getLyrics(q);
+                break;
+            case 'artist':
+                result = await engine.getArtist(q);
+                break;
+            default:
+                result = await engine.search(q, 'track'); // الافتراضي بحث أغاني
         }
 
-        res.status(200).send(JSON.stringify({ success: true, data: result }, null, 4));
+        res.status(200).send(JSON.stringify({
+            success: true,
+            timestamp: Date.now(),
+            data: result
+        }, null, 4));
+
     } catch (error) {
-        res.status(500).send(JSON.stringify({ success: false, error: error.message }, null, 4));
+        res.status(500).send(JSON.stringify({
+            success: false,
+            error: error.message
+        }, null, 4));
     }
 }
