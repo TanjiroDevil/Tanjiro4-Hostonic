@@ -2,7 +2,7 @@ import axios from 'axios';
 
 /**
  * Scraper Logic Class
- * تنظم هذه الفئة جميع عمليات السكراب والطلبات الخارجية لضمان نظافة الكود.
+ * تم تحديث الفئة لتدعم جلب البيانات بشكل منفصل أو مدمج بناءً على النوع المطلوب.
  */
 class LyricFindScraper {
     constructor() {
@@ -17,7 +17,7 @@ class LyricFindScraper {
     }
 
     /**
-     * تحويل الصور إلى Base64 لتجنب مشاكل Vercel
+     * تحويل الصور إلى Base64 (اختياري)
      */
     async imageToBase64(url) {
         try {
@@ -26,87 +26,51 @@ class LyricFindScraper {
             const mimeType = response.headers['content-type'];
             return `data:${mimeType};base64,${buffer.toString('base64')}`;
         } catch (error) {
-            return url; // العودة للرابط الأصلي في حال الفشل
+            return url;
         }
     }
 
     /**
-     * البحث عن الألبومات (Request 1)
-     */
-    async searchAlbums(query, territory = 'YE', limit = 25) {
-        const response = await axios.get(`${this.baseUrl}/search`, {
-            params: {
-                reqtype: 'default',
-                territory,
-                searchtype: 'album',
-                all: query,
-                limit,
-                output: 'json'
-            },
-            headers: this.headers
-        });
-        return response.data;
-    }
-
-    /**
-     * جلب بيانات الفنان (Request 2)
-     */
-    async getArtistData(artistSlug, territory = 'YE') {
-        const response = await axios.get(`${this.baseUrl}/metadata`, {
-            params: {
-                reqtype: 'artistdata',
-                artistid: `slug:${artistSlug}`,
-                territory,
-                output: 'json',
-                limit: 1,
-                offset: 0
-            },
-            headers: this.headers
-        });
-        return response.data;
-    }
-
-    /**
-     * البحث عن المسارات/الأغاني (Request 3)
+     * البحث عن الأغاني (Search)
      */
     async searchTracks(query, territory = 'YE', limit = 25) {
         const response = await axios.get(`${this.baseUrl}/search`, {
-            params: {
-                reqtype: 'default',
-                territory,
-                searchtype: 'track',
-                all: query,
-                alltracks: 'no',
-                limit,
-                output: 'json'
-            },
+            params: { reqtype: 'default', territory, searchtype: 'track', all: query, alltracks: 'no', limit, output: 'json' },
             headers: this.headers
         });
-        return response.data;
+        return response.data.tracks || [];
     }
 
     /**
-     * تجميع كافة البيانات في رد واحد احترافي
+     * البحث عن الألبومات (Album)
      */
-    async getFullScrap(query, territory = 'YE') {
-        const [albumsData, tracksData] = await Promise.all([
-            this.searchAlbums(query, territory),
-            this.searchTracks(query, territory)
-        ]);
+    async searchAlbums(query, territory = 'YE', limit = 25) {
+        const response = await axios.get(`${this.baseUrl}/search`, {
+            params: { reqtype: 'default', territory, searchtype: 'album', all: query, limit, output: 'json' },
+            headers: this.headers
+        });
+        return response.data.albums || [];
+    }
 
-        let artistData = null;
-        if (albumsData.albums && albumsData.albums.length > 0) {
-            const artistSlug = albumsData.albums[0].artists[0].slug;
-            artistData = await this.getArtistData(artistSlug, territory);
-        }
+    /**
+     * جلب بيانات الفنان والكلمات (Lyrics/Artist Data)
+     */
+    async getArtistMetadata(query, territory = 'YE') {
+        // أولاً نحتاج الـ slug الخاص بالفنان من خلال بحث سريع
+        const searchRes = await axios.get(`${this.baseUrl}/search`, {
+            params: { reqtype: 'default', territory, searchtype: 'album', all: query, limit: 1, output: 'json' },
+            headers: this.headers
+        });
+        
+        const albums = searchRes.data.albums;
+        if (!albums || albums.length === 0) return null;
 
-        return {
-            query,
-            timestamp: new Date().toISOString(),
-            artist: artistData ? artistData.artist : null,
-            albums: albumsData.albums || [],
-            tracks: tracksData.tracks || []
-        };
+        const artistSlug = albums[0].artists[0].slug;
+        const response = await axios.get(`${this.baseUrl}/metadata`, {
+            params: { reqtype: 'artistdata', artistid: `slug:${artistSlug}`, territory, output: 'json', limit: 1, offset: 0 },
+            headers: this.headers
+        });
+        return response.data.artist || null;
     }
 }
 
@@ -114,66 +78,83 @@ class LyricFindScraper {
  * Vercel Serverless Function Handler
  */
 export default async function handler(req, res) {
-    // إعداد ترويسات CORS و X-Powered-By
-    res.setHeader('Access-Control-Allow-Credentials', true);
+    // إعداد الترويسات
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-    res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
     res.setHeader('Content-Type', 'application/json');
 
-    if (req.method === 'OPTIONS') {
-        res.status(200).end();
-        return;
-    }
-
     try {
-        // دمج المدخلات من query و body
         const inputs = { ...req.query, ...req.body };
-        const { q, territory } = inputs;
+        const { q, territory = 'YE', limit = 25 } = inputs;
 
-        // واجهة المعلومات البسيطة عند عدم وجود مدخلات
+        // معالجة الـ type ليدعم القيمة الواحدة أو المصفوفة (في حال تكرار الـ parameter)
+        let types = inputs.type || [];
+        if (!Array.isArray(types)) types = [types];
+
+        // واجهة المعلومات
         if (!q) {
             return res.status(200).send(JSON.stringify({
                 status: "online",
-                message: "Welcome to LyricFind Professional Scraper API",
                 engine: "Tanjiro-Engine",
                 usage: {
                     endpoint: "/api/search/lyrics",
-                    parameters: {
-                        q: "Search query (e.g. Alan Walker)",
-                        territory: "Country code (default: YE)"
-                    },
-                    example: "/api/search/lyrics?q=Alan Walker"
+                    params: { q: "query", type: "search | album | lyrics", territory: "YE", limit: "25" },
+                    examples: [
+                        "/api/search/lyrics?q=Alan Walker&type=search",
+                        "/api/search/lyrics?q=Alan Walker&type=search&type=album"
+                    ]
                 }
             }, null, 4));
         }
 
         const scraper = new LyricFindScraper();
-        const data = await scraper.getFullScrap(q, territory || 'YE');
+        const results = {
+            query: q,
+            timestamp: new Date().toISOString()
+        };
 
-        // معالجة الصور وتحويلها لـ Base64 إذا طلب المستخدم ذلك (اختياري لزيادة الاستقرار)
-        if (inputs.base64 === 'true') {
-            if (data.artist && data.artist.images) {
-                data.artist.images = await Promise.all(data.artist.images.map(async img => ({
+        // تنفيذ الطلبات بناءً على الـ types المطلوبة بشكل متوازي للسرعة
+        const tasks = [];
+        
+        if (types.includes('search')) {
+            tasks.push(scraper.searchTracks(q, territory, limit).then(data => results.search = data));
+        }
+        if (types.includes('album')) {
+            tasks.push(scraper.searchAlbums(q, territory, limit).then(data => results.albums = data));
+        }
+        if (types.includes('lyrics')) {
+            tasks.push(scraper.getArtistMetadata(q, territory).then(data => results.artist_info = data));
+        }
+
+        // إذا لم يتم تحديد type، نقوم بجلب الكل افتراضياً
+        if (tasks.length === 0) {
+            tasks.push(scraper.searchTracks(q, territory, limit).then(data => results.search = data));
+            tasks.push(scraper.searchAlbums(q, territory, limit).then(data => results.albums = data));
+            tasks.push(scraper.getArtistMetadata(q, territory).then(data => results.artist_info = data));
+        }
+
+        await Promise.all(tasks);
+
+        // معالجة الصور لـ Base64 إذا طلب المستخدم
+        if (inputs.base64 === 'true' && results.artist_info?.images) {
+            results.artist_info.images = await Promise.all(
+                results.artist_info.images.map(async img => ({
                     ...img,
                     base64: await scraper.imageToBase64(img.url)
-                })));
-            }
+                }))
+            );
         }
 
         return res.status(200).send(JSON.stringify({
             success: true,
-            data
+            results
         }, null, 4));
 
     } catch (error) {
-        console.error('Scraper Error:', error.message);
-        return res.status(error.response?.status || 500).send(JSON.stringify({
+        return res.status(500).send(JSON.stringify({
             success: false,
-            error: "Failed to fetch data from target source",
-            details: error.message,
-            code: error.response?.status || 500
+            error: "Internal Server Error",
+            details: error.message
         }, null, 4));
     }
 }
