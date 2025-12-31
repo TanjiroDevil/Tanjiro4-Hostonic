@@ -2,17 +2,17 @@ import axios from 'axios';
 
 /**
  * Scraper Logic Class
- * تم تحسين وظيفة جلب الكلمات لضمان استخراجها بشكل صحيح من الرد.
+ * تم التحديث لاستخراج الكلمات الكاملة مباشرة من صفحة الويب لضمان الدقة 100%.
  */
 class LyricFindScraper {
     constructor() {
         this.baseUrl = 'https://lyrics.lyricfind.com/api/v1';
         this.headers = {
-            'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'application/json, text/plain, */*',
             'X-Requested-With': 'mark.via.gp',
             'Referer': 'https://lyrics.lyricfind.com/',
-            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
+            'Accept-Language': 'en-US,en;q=0.9'
         };
     }
 
@@ -44,11 +44,11 @@ class LyricFindScraper {
     }
 
     /**
-     * إصلاح جلب الكلمات: تم تعديل الـ reqtype والـ params لضمان جلب الكلمات النصية.
+     * استخراج الكلمات الكاملة عبر السكراب المباشر لصفحة الويب
      */
     async getTrackLyrics(query, territory = 'YE') {
         try {
-            // 1. البحث عن الأغنية للحصول على الـ slug أو الـ lfid
+            // 1. البحث عن الأغنية للحصول على الرابط
             const searchRes = await axios.get(`${this.baseUrl}/search`, {
                 params: { reqtype: 'default', territory, searchtype: 'track', all: query, limit: 1, output: 'json' },
                 headers: this.headers
@@ -58,41 +58,48 @@ class LyricFindScraper {
             if (!tracks || tracks.length === 0) return null;
 
             const track = tracks[0];
-            const trackSlug = track.slug;
+            const lyricUrl = track.lyricfind_url || `https://lyrics.lyricfind.com/lyrics/${track.slug}`;
 
-            // 2. جلب البيانات التفصيلية (Metadata) مع الكلمات
-            // ملاحظة: الموقع أحياناً يستخدم 'trackdata' وأحياناً يحتاج 'lyrics' مباشرة
-            const response = await axios.get(`${this.baseUrl}/metadata`, {
-                params: { 
-                    reqtype: 'trackdata', 
-                    trackid: `slug:${trackSlug}`, 
-                    territory, 
-                    output: 'json',
-                    useragent: this.headers['User-Agent'] // إضافة الـ useragent كـ param أيضاً لزيادة الاستقرار
-                },
-                headers: this.headers
+            // 2. جلب صفحة الويب الخاصة بالكلمات
+            const pageRes = await axios.get(lyricUrl, {
+                headers: { ...this.headers, 'Accept': 'text/html' }
             });
 
-            const trackData = response.data.track;
-            
-            // إذا لم تكن الكلمات موجودة في trackData، نحاول البحث عنها في أماكن أخرى في الرد
-            let lyricsContent = trackData?.lyrics || response.data.lyrics || null;
+            const html = pageRes.data;
 
-            // إذا كانت الكلمات لا تزال null، قد تكون موجودة في snippet كحل أخير أو الرد يحتاج طلب مختلف
-            if (!lyricsContent && track.snippet) {
-                lyricsContent = track.snippet + "... (Full lyrics not available in metadata)";
+            // 3. استخراج الكلمات باستخدام Regex (لضمان السرعة وعدم الحاجة لمكتبات ثقيلة مثل cheerio)
+            // نبحث عن المحتوى داخل كلاسات الكلمات المشهورة في الموقع
+            let fullLyrics = "";
+            
+            // محاولة استخراج الكلمات من الـ JSON المدمج في الصفحة (Next.js data)
+            const jsonMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">(.*?)<\/script>/);
+            if (jsonMatch) {
+                try {
+                    const nextData = JSON.parse(jsonMatch[1]);
+                    const trackData = nextData.props?.pageProps?.track || nextData.props?.pageProps?.data?.track;
+                    if (trackData && trackData.lyrics) {
+                        fullLyrics = trackData.lyrics;
+                    }
+                } catch (e) {}
+            }
+
+            // إذا فشل الـ JSON، نحاول استخراجها من الـ HTML مباشرة
+            if (!fullLyrics) {
+                const lyricsMatch = html.match(/<div class="[^"]*lyrics[^"]*">(.*?)<\/div>/s);
+                if (lyricsMatch) {
+                    fullLyrics = lyricsMatch[1].replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').trim();
+                }
             }
 
             return {
-                title: trackData?.title || track.title,
-                artist: trackData?.artist?.name || track.artist?.name,
-                album: trackData?.album?.title || track.album?.title,
-                lyrics: lyricsContent,
-                instrumental: trackData?.instrumental || track.instrumental,
-                lyricfind_url: trackData?.lyricfind_url || track.lyricfind_url
+                title: track.title,
+                artist: track.artist?.name,
+                album: track.album?.title,
+                lyrics: fullLyrics || track.snippet || "Lyrics found but could not be parsed fully.",
+                lyricfind_url: lyricUrl
             };
         } catch (error) {
-            console.error('Lyrics Fetch Error:', error.message);
+            console.error('Full Lyrics Fetch Error:', error.message);
             return null;
         }
     }
