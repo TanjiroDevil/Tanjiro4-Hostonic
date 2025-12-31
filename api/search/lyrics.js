@@ -2,7 +2,7 @@ import axios from 'axios';
 
 /**
  * Scraper Logic Class
- * تم تحديث الفئة لتدعم جلب البيانات بشكل منفصل أو مدمج بناءً على النوع المطلوب.
+ * تم التحديث لدعم 4 أنواع من البيانات: search, album, lyrics, artist
  */
 class LyricFindScraper {
     constructor() {
@@ -17,7 +17,7 @@ class LyricFindScraper {
     }
 
     /**
-     * تحويل الصور إلى Base64 (اختياري)
+     * تحويل الصور إلى Base64
      */
     async imageToBase64(url) {
         try {
@@ -31,7 +31,7 @@ class LyricFindScraper {
     }
 
     /**
-     * البحث عن الأغاني (Search)
+     * 1. البحث عن الأغاني (search)
      */
     async searchTracks(query, territory = 'YE', limit = 25) {
         const response = await axios.get(`${this.baseUrl}/search`, {
@@ -42,7 +42,7 @@ class LyricFindScraper {
     }
 
     /**
-     * البحث عن الألبومات (Album)
+     * 2. البحث عن الألبومات (album)
      */
     async searchAlbums(query, territory = 'YE', limit = 25) {
         const response = await axios.get(`${this.baseUrl}/search`, {
@@ -53,10 +53,38 @@ class LyricFindScraper {
     }
 
     /**
-     * جلب بيانات الفنان والكلمات (Lyrics/Artist Data)
+     * 3. جلب كلمات الأغنية (lyrics)
+     * تقوم بالبحث عن الأغنية أولاً ثم جلب بياناتها بما فيها الكلمات
      */
-    async getArtistMetadata(query, territory = 'YE') {
-        // أولاً نحتاج الـ slug الخاص بالفنان من خلال بحث سريع
+    async getTrackLyrics(query, territory = 'YE') {
+        const searchRes = await axios.get(`${this.baseUrl}/search`, {
+            params: { reqtype: 'default', territory, searchtype: 'track', all: query, limit: 1, output: 'json' },
+            headers: this.headers
+        });
+
+        const tracks = searchRes.data.tracks;
+        if (!tracks || tracks.length === 0) return null;
+
+        const trackSlug = tracks[0].slug;
+        const response = await axios.get(`${this.baseUrl}/metadata`, {
+            params: { reqtype: 'trackdata', trackid: `slug:${trackSlug}`, territory, output: 'json' },
+            headers: this.headers
+        });
+
+        const trackData = response.data.track;
+        return trackData ? {
+            title: trackData.title,
+            artist: trackData.artist?.name,
+            album: trackData.album?.title,
+            lyrics: trackData.lyrics, // الكلمات النصية
+            snippet: trackData.snippet
+        } : null;
+    }
+
+    /**
+     * 4. جلب بيانات الفنان الشاملة (artist)
+     */
+    async getArtistData(query, territory = 'YE') {
         const searchRes = await axios.get(`${this.baseUrl}/search`, {
             params: { reqtype: 'default', territory, searchtype: 'album', all: query, limit: 1, output: 'json' },
             headers: this.headers
@@ -78,7 +106,6 @@ class LyricFindScraper {
  * Vercel Serverless Function Handler
  */
 export default async function handler(req, res) {
-    // إعداد الترويسات
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
     res.setHeader('Content-Type', 'application/json');
@@ -87,33 +114,27 @@ export default async function handler(req, res) {
         const inputs = { ...req.query, ...req.body };
         const { q, territory = 'YE', limit = 25 } = inputs;
 
-        // معالجة الـ type ليدعم القيمة الواحدة أو المصفوفة (في حال تكرار الـ parameter)
         let types = inputs.type || [];
         if (!Array.isArray(types)) types = [types];
 
-        // واجهة المعلومات
         if (!q) {
             return res.status(200).send(JSON.stringify({
                 status: "online",
                 engine: "Tanjiro-Engine",
                 usage: {
                     endpoint: "/api/search/lyrics",
-                    params: { q: "query", type: "search | album | lyrics", territory: "YE", limit: "25" },
+                    params: { q: "query", type: "search | album | lyrics | artist", territory: "YE", limit: "25" },
                     examples: [
                         "/api/search/lyrics?q=Alan Walker&type=search",
-                        "/api/search/lyrics?q=Alan Walker&type=search&type=album"
+                        "/api/search/lyrics?q=Faded&type=lyrics",
+                        "/api/search/lyrics?q=Alan Walker&type=artist"
                     ]
                 }
             }, null, 4));
         }
 
         const scraper = new LyricFindScraper();
-        const results = {
-            query: q,
-            timestamp: new Date().toISOString()
-        };
-
-        // تنفيذ الطلبات بناءً على الـ types المطلوبة بشكل متوازي للسرعة
+        const results = { query: q, timestamp: new Date().toISOString() };
         const tasks = [];
         
         if (types.includes('search')) {
@@ -123,19 +144,23 @@ export default async function handler(req, res) {
             tasks.push(scraper.searchAlbums(q, territory, limit).then(data => results.albums = data));
         }
         if (types.includes('lyrics')) {
-            tasks.push(scraper.getArtistMetadata(q, territory).then(data => results.artist_info = data));
+            tasks.push(scraper.getTrackLyrics(q, territory).then(data => results.lyrics = data));
+        }
+        if (types.includes('artist')) {
+            tasks.push(scraper.getArtistData(q, territory).then(data => results.artist_info = data));
         }
 
-        // إذا لم يتم تحديد type، نقوم بجلب الكل افتراضياً
+        // الافتراضي: جلب الكل
         if (tasks.length === 0) {
             tasks.push(scraper.searchTracks(q, territory, limit).then(data => results.search = data));
             tasks.push(scraper.searchAlbums(q, territory, limit).then(data => results.albums = data));
-            tasks.push(scraper.getArtistMetadata(q, territory).then(data => results.artist_info = data));
+            tasks.push(scraper.getTrackLyrics(q, territory).then(data => results.lyrics = data));
+            tasks.push(scraper.getArtistData(q, territory).then(data => results.artist_info = data));
         }
 
         await Promise.all(tasks);
 
-        // معالجة الصور لـ Base64 إذا طلب المستخدم
+        // معالجة الصور لـ Base64 في بيانات الفنان إذا طلب المستخدم
         if (inputs.base64 === 'true' && results.artist_info?.images) {
             results.artist_info.images = await Promise.all(
                 results.artist_info.images.map(async img => ({
@@ -145,10 +170,7 @@ export default async function handler(req, res) {
             );
         }
 
-        return res.status(200).send(JSON.stringify({
-            success: true,
-            results
-        }, null, 4));
+        return res.status(200).send(JSON.stringify({ success: true, results }, null, 4));
 
     } catch (error) {
         return res.status(500).send(JSON.stringify({
