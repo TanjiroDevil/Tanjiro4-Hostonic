@@ -1,20 +1,20 @@
 import axios from 'axios';
 
 /**
- * Tanjiro-Engine: Professional Lyrics Scraper API (Fixed Version)
+ * Tanjiro-Engine: Professional Lyrics Scraper API (Final Stable Version)
  * Designed for Vercel Serverless Functions
  */
 
 class GeniusScraper {
     constructor() {
         this.baseUrl = 'https://genius.com';
-        // Updated headers to better mimic a real browser and avoid 403
+        // Fixed headers: Removed the typo ":" from "Sec-Fetch-Mode"
         this.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'application/json, text/plain, */*',
             'Accept-Language': 'en-US,en;q=0.9',
             'Sec-Fetch-Dest': 'empty',
-            'Sec-Fetch-Mode:': 'cors',
+            'Sec-Fetch-Mode': 'cors',
             'Sec-Fetch-Site': 'same-origin',
             'X-Requested-With': 'XMLHttpRequest',
             'Referer': 'https://genius.com/'
@@ -25,7 +25,7 @@ class GeniusScraper {
      * Convert image URL to Base64
      */
     async imageToBase64(url) {
-        if (!url) return null;
+        if (!url || !url.startsWith('http')) return url;
         try {
             const response = await axios.get(url, { 
                 responseType: 'arraybuffer',
@@ -45,7 +45,6 @@ class GeniusScraper {
      */
     async search(query) {
         try {
-            // Using the search endpoint from request1.txt
             const response = await axios.get(`${this.baseUrl}/api/search/multi`, {
                 params: { q: query },
                 headers: this.headers,
@@ -59,7 +58,6 @@ class GeniusScraper {
                 return [];
             }
 
-            // Limit to top 5 results for performance
             const hits = songSection.hits.slice(0, 5);
 
             const results = await Promise.all(hits.map(async (hit) => {
@@ -77,8 +75,8 @@ class GeniusScraper {
 
             return results;
         } catch (error) {
-            console.error('Search Error:', error.response?.status, error.message);
-            throw new Error(`Search failed: ${error.response?.status === 403 ? 'Access Denied (403) - Genius blocked the request' : error.message}`);
+            const status = error.response?.status;
+            throw new Error(`Search failed: ${status === 403 ? 'Access Denied (403) - Genius blocked the request' : error.message}`);
         }
     }
 
@@ -99,28 +97,29 @@ class GeniusScraper {
 
             const html = response.data;
             
-            // Improved regex to find lyrics containers
+            // Regex for modern Genius layout
             const lyricsMatch = html.match(/<div[^>]*data-lyrics-container="true"[^>]*>([\s\S]*?)<\/div>/g);
             
             if (!lyricsMatch) {
-                // Fallback for older Genius layouts
                 const fallbackMatch = html.match(/<div class="lyrics">([\s\S]*?)<\/div>/);
                 if (fallbackMatch) {
                     return fallbackMatch[1].replace(/<[^>]*>/g, '').trim();
                 }
-                return "Lyrics not found. The song might be instrumental or the page structure has changed.";
+                return "Lyrics not found.";
             }
 
             let lyrics = lyricsMatch
                 .map(part => {
                     return part
-                        .replace(/<br\s*\/?>/gi, '\n') // Convert <br> to newlines
-                        .replace(/<\/p>/gi, '\n\n')    // Convert </p> to double newlines
-                        .replace(/<[^>]*>/g, '')       // Strip all other tags
+                        .replace(/<br\s*\/?>/gi, '\n')
+                        .replace(/<\/p>/gi, '\n\n')
+                        .replace(/<[^>]*>/g, '')
                 })
                 .join('\n')
                 .replace(/&quot;/g, '"')
                 .replace(/&amp;/g, '&')
+                .replace(/&lt;/g, '<')
+                .replace(/&gt;/g, '>')
                 .replace(/\n{3,}/g, '\n\n')
                 .trim();
 
@@ -132,11 +131,11 @@ class GeniusScraper {
 }
 
 export default async function handler(req, res) {
-    // 1. Force JSON Content-Type
+    // Force JSON Content-Type
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     
-    // 2. Set CORS Headers
-    res.setHeader('Access-Control-Allow-Credentials', true);
+    // Set CORS Headers
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
     res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Content-Type');
@@ -181,7 +180,6 @@ export default async function handler(req, res) {
             result = { lyrics: await scraper.getLyrics(url) };
         }
 
-        // 3. Use .end() with JSON.stringify to ensure raw JSON output
         return res.status(200).end(JSON.stringify({
             success: true,
             timestamp: new Date().toISOString(),
