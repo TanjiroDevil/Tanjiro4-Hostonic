@@ -1,23 +1,32 @@
 import axios from 'axios';
 
 /**
- * Tanjiro-Engine: Professional Lyrics Scraper API (Final Stable Version)
- * Designed for Vercel Serverless Functions
+ * Tanjiro-Engine: Professional Lyrics Scraper API (Ultra-Bypass Version)
+ * Using exact headers and cookies from user-provided requests
  */
 
 class GeniusScraper {
     constructor() {
         this.baseUrl = 'https://genius.com';
-        // Fixed headers: Removed the typo ":" from "Sec-Fetch-Mode"
-        this.headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': 'application/json, text/plain, */*',
-            'Accept-Language': 'en-US,en;q=0.9',
-            'Sec-Fetch-Dest': 'empty',
-            'Sec-Fetch-Mode': 'cors',
-            'Sec-Fetch-Site': 'same-origin',
+        
+        // Exact headers from request1.txt and request2.txt
+        this.commonHeaders = {
+            'Host': 'genius.com',
+            'Connection': 'keep-alive',
+            'sec-ch-ua-platform': '"Android"',
             'X-Requested-With': 'XMLHttpRequest',
-            'Referer': 'https://genius.com/'
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36',
+            'Accept': 'application/json, text/plain, */*',
+            'sec-ch-ua': '"Android WebView";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
+            'sec-ch-ua-mobile': '?1',
+            'Sec-Fetch-Site': 'same-origin',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty',
+            'Referer': 'https://genius.com/search/embed',
+            'Accept-Encoding': 'gzip, deflate, br, zstd',
+            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
+            // Cookies extracted from your provided request files
+            'Cookie': '_genius_ab_test_cohort=32; _cfuvid=6JNGueQy6x2JREV.O4dR8yTEDo4FPK8H1vW.9lOpIJQ-1767285685631-0.0.1.1-604800000; _genius_ab_test_tonefuse_cohort=21; genius_outbrain_rollout_percentage=62; genius_first_impression=1767285727139; ana_session_id=e3de9a58-2959-4034-897c-8c909f7c5602; mp_77967c52dc38186cc1aadebdd19e2a82_mixpanel=%7B%22distinct_id%22%3A%20%22%24device%3A19b7a702d5eb598-0b6d2ebbc9a9bb8-1e274410-46500-19b7a702d5eb599%22%2C%22%24device_id%22%3A%20%2219b7a702d5eb598-0b6d2ebbc9a9bb8-1e274410-46500-19b7a702d5eb599%22%2C%22%24initial_referrer%22%3A%20%22%24direct%22%2C%22%24initial_referring_domain%22%3A%20%22%24direct%22%2C%22__mps%22%3A%20%7B%7D%2C%22__mpso%22%3A%20%7B%7D%2C%22__mpus%22%3A%20%7B%7D%2C%22__mpa%22%3A%20%7B%7D%2C%22__mpu%22%3A%20%7B%7D%2C%22__mpr%22%3A%20%5B%5D%2C%22__mpap%22%3A%20%5B%5D%2C%22AMP%22%3A%20false%2C%22genius_platform%22%3A%20%22web%22%2C%22user_agent%22%3A%20%22Mozilla%2F5.0%20(Linux%3B%20Android%2012%3B%20V2029%20Build%2FSP1A.210812.003)%20AppleWebKit%2F537.36%20(KHTML%2C%20like%20Gecko)%20Chrome%2F143.0.7499.34%20Mobile%20Safari%2F537.36%22%2C%22assembly_uid%22%3A%20%228dd3212e-0234-4354-824e-e1a1c9037ce0%22%7D; csuuidSekindo=6956a3f0b6cbf; _lr_retry_request=true; _lr_env_src_ats=false; _csrf_token=lZySaZ4uojc0DazAcV9RMa15Regz4F9ZD4HaqLQAdu0%3D; flash=%7B%7D; _rapgenius_session=BAh7B0kiD3Nlc3Npb25faWQGOgZFVEkiJThiODEyYjNmMjA1ZDg3MDIyNjVmY2I4MWEzZmM1YThjBjsAVEkiEF9jc3JmX3Rva2VuBjsARkkiMWxaeVNhWjR1b2pjMERhekFjVjlSTWExNVJlZ3o0RjlaRDRIYXFMUUFkdTA9BjsARg%3D%3D--a32c11e264b23beb1c78590be95f82200fbbe273; _ab_tests_identifier=945b85a6-39e2-4143-b332-d28f613cbdfb'
         };
     }
 
@@ -30,7 +39,7 @@ class GeniusScraper {
             const response = await axios.get(url, { 
                 responseType: 'arraybuffer',
                 timeout: 5000,
-                headers: { 'User-Agent': this.headers['User-Agent'] }
+                headers: { 'User-Agent': this.commonHeaders['User-Agent'] }
             });
             const buffer = Buffer.from(response.data, 'binary');
             const mimeType = response.headers['content-type'] || 'image/jpeg';
@@ -47,8 +56,8 @@ class GeniusScraper {
         try {
             const response = await axios.get(`${this.baseUrl}/api/search/multi`, {
                 params: { q: query },
-                headers: this.headers,
-                timeout: 10000
+                headers: this.commonHeaders,
+                timeout: 15000
             });
 
             const sections = response.data.response.sections;
@@ -75,8 +84,8 @@ class GeniusScraper {
 
             return results;
         } catch (error) {
-            const status = error.response?.status;
-            throw new Error(`Search failed: ${status === 403 ? 'Access Denied (403) - Genius blocked the request' : error.message}`);
+            console.error('Search Error:', error.response?.status);
+            throw new Error(`Search failed: ${error.response?.status === 403 ? 'Access Denied (403) - Cloudflare blocked the request. Try updating cookies.' : error.message}`);
         }
     }
 
@@ -87,17 +96,19 @@ class GeniusScraper {
         try {
             const response = await axios.get(url, {
                 headers: {
-                    ...this.headers,
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+                    ...this.commonHeaders,
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
                     'Sec-Fetch-Dest': 'document',
-                    'Sec-Fetch-Mode': 'navigate'
+                    'Sec-Fetch-Mode': 'navigate',
+                    'Sec-Fetch-User': '?1',
+                    'Upgrade-Insecure-Requests': '1'
                 },
-                timeout: 10000
+                timeout: 15000
             });
 
             const html = response.data;
             
-            // Regex for modern Genius layout
+            // Extract lyrics using data-lyrics-container
             const lyricsMatch = html.match(/<div[^>]*data-lyrics-container="true"[^>]*>([\s\S]*?)<\/div>/g);
             
             if (!lyricsMatch) {
