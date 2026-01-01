@@ -1,43 +1,55 @@
 import axios from 'axios';
 
 /**
- * Tanjiro-Engine: Professional Lyrics Scraper API
+ * Tanjiro-Engine: Professional Lyrics Scraper API (Fixed Version)
  * Designed for Vercel Serverless Functions
  */
 
 class GeniusScraper {
     constructor() {
         this.baseUrl = 'https://genius.com';
+        // Updated headers to better mimic a real browser and avoid 403
         this.headers = {
-            'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'application/json, text/plain, */*',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Sec-Fetch-Dest': 'empty',
+            'Sec-Fetch-Mode:': 'cors',
+            'Sec-Fetch-Site': 'same-origin',
             'X-Requested-With': 'XMLHttpRequest',
-            'Referer': 'https://genius.com/search/embed'
+            'Referer': 'https://genius.com/'
         };
     }
 
     /**
-     * Convert image URL to Base64 to avoid form-data issues in Vercel
+     * Convert image URL to Base64
      */
     async imageToBase64(url) {
+        if (!url) return null;
         try {
-            const response = await axios.get(url, { responseType: 'arraybuffer' });
+            const response = await axios.get(url, { 
+                responseType: 'arraybuffer',
+                timeout: 5000,
+                headers: { 'User-Agent': this.headers['User-Agent'] }
+            });
             const buffer = Buffer.from(response.data, 'binary');
-            const mimeType = response.headers['content-type'];
+            const mimeType = response.headers['content-type'] || 'image/jpeg';
             return `data:${mimeType};base64,${buffer.toString('base64')}`;
         } catch (error) {
-            return url; // Return original URL if conversion fails
+            return url; 
         }
     }
 
     /**
-     * Search for songs using Genius API
+     * Search for songs
      */
     async search(query) {
         try {
+            // Using the search endpoint from request1.txt
             const response = await axios.get(`${this.baseUrl}/api/search/multi`, {
                 params: { q: query },
-                headers: this.headers
+                headers: this.headers,
+                timeout: 10000
             });
 
             const sections = response.data.response.sections;
@@ -47,7 +59,10 @@ class GeniusScraper {
                 return [];
             }
 
-            const results = await Promise.all(songSection.hits.map(async (hit) => {
+            // Limit to top 5 results for performance
+            const hits = songSection.hits.slice(0, 5);
+
+            const results = await Promise.all(hits.map(async (hit) => {
                 const song = hit.result;
                 return {
                     id: song.id,
@@ -62,36 +77,51 @@ class GeniusScraper {
 
             return results;
         } catch (error) {
-            throw new Error(`Search failed: ${error.message}`);
+            console.error('Search Error:', error.response?.status, error.message);
+            throw new Error(`Search failed: ${error.response?.status === 403 ? 'Access Denied (403) - Genius blocked the request' : error.message}`);
         }
     }
 
     /**
-     * Extract lyrics from a song page
+     * Extract lyrics
      */
     async getLyrics(url) {
         try {
             const response = await axios.get(url, {
                 headers: {
                     ...this.headers,
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-                }
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+                    'Sec-Fetch-Dest': 'document',
+                    'Sec-Fetch-Mode': 'navigate'
+                },
+                timeout: 10000
             });
 
             const html = response.data;
             
-            // Basic extraction logic using regex for lyrics containers
-            // Genius often uses data-lyrics-container="true"
+            // Improved regex to find lyrics containers
             const lyricsMatch = html.match(/<div[^>]*data-lyrics-container="true"[^>]*>([\s\S]*?)<\/div>/g);
             
             if (!lyricsMatch) {
-                return "Lyrics not found or protected.";
+                // Fallback for older Genius layouts
+                const fallbackMatch = html.match(/<div class="lyrics">([\s\S]*?)<\/div>/);
+                if (fallbackMatch) {
+                    return fallbackMatch[1].replace(/<[^>]*>/g, '').trim();
+                }
+                return "Lyrics not found. The song might be instrumental or the page structure has changed.";
             }
 
             let lyrics = lyricsMatch
-                .map(part => part.replace(/<[^>]*>/g, '\n')) // Remove HTML tags
+                .map(part => {
+                    return part
+                        .replace(/<br\s*\/?>/gi, '\n') // Convert <br> to newlines
+                        .replace(/<\/p>/gi, '\n\n')    // Convert </p> to double newlines
+                        .replace(/<[^>]*>/g, '')       // Strip all other tags
+                })
                 .join('\n')
-                .replace(/\n{3,}/g, '\n\n') // Clean up extra newlines
+                .replace(/&quot;/g, '"')
+                .replace(/&amp;/g, '&')
+                .replace(/\n{3,}/g, '\n\n')
                 .trim();
 
             return lyrics;
@@ -102,44 +132,44 @@ class GeniusScraper {
 }
 
 export default async function handler(req, res) {
-    // Set CORS Headers
+    // 1. Force JSON Content-Type
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    
+    // 2. Set CORS Headers
     res.setHeader('Access-Control-Allow-Credentials', true);
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-    res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
+    res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Content-Type');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
 
     if (req.method === 'OPTIONS') {
-        res.status(200).end();
-        return;
+        return res.status(200).end();
     }
 
-    // Merge query and body inputs
     const inputs = { ...req.query, ...req.body };
     const { q, url, action } = inputs;
 
     const scraper = new GeniusScraper();
 
     try {
-        // Welcome/Info Page
         if (!q && !url && !action) {
-            return res.status(200).send(JSON.stringify({
+            const welcome = {
                 status: "online",
                 engine: "Tanjiro-Engine",
                 usage: {
                     search: "/api/search/lyrics?q=song+name",
                     lyrics: "/api/search/lyrics?url=genius_song_url",
                     full: "/api/search/lyrics?action=full&q=song+name"
-                },
-                author: "Manus AI"
-            }, null, 4));
+                }
+            };
+            return res.status(200).end(JSON.stringify(welcome, null, 4));
         }
 
         let result;
 
         if (action === 'full' && q) {
             const searchResults = await scraper.search(q);
-            if (searchResults.length > 0) {
+            if (searchResults && searchResults.length > 0) {
                 const lyrics = await scraper.getLyrics(searchResults[0].url);
                 result = { ...searchResults[0], lyrics };
             } else {
@@ -151,17 +181,17 @@ export default async function handler(req, res) {
             result = { lyrics: await scraper.getLyrics(url) };
         }
 
-        res.status(200).send(JSON.stringify({
+        // 3. Use .end() with JSON.stringify to ensure raw JSON output
+        return res.status(200).end(JSON.stringify({
             success: true,
             timestamp: new Date().toISOString(),
             data: result
         }, null, 4));
 
     } catch (error) {
-        res.status(500).send(JSON.stringify({
+        return res.status(500).end(JSON.stringify({
             success: false,
-            error: error.message,
-            stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
+            error: error.message
         }, null, 4));
     }
 }
