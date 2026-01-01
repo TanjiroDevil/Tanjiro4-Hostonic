@@ -8,13 +8,11 @@ class AZLyricsScraper {
     constructor() {
         this.baseUrl = 'https://www.azlyrics.com';
         this.axiosInstance = axios.create({
-            timeout: 10000,
+            timeout: 15000,
             headers: {
-                'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
                 'Accept-Language': 'en-US,en;q=0.9',
-                'Cache-Control': 'no-cache',
-                'Pragma': 'no-cache'
             }
         });
     }
@@ -30,16 +28,23 @@ class AZLyricsScraper {
             const html = response.data;
 
             const results = [];
-            // Regex to find song results in the table
-            const songRegex = /<td class="text-left visitedlyr">\s*<a href="(https:\/\/www\.azlyrics\.com\/lyrics\/[^"]+)"[^>]*>\d+\.\s*<span><b>"([^"]+)"<\/b>(?:\s*feat\.\s*([^<]+))?<\/span>\s*-\s*<b>([^<]+)<\/b><\/a>/g;
+            
+            /**
+             * Improved Regex:
+             * 1. Matches the link: href="(...)"
+             * 2. Matches the title inside <b>"..."</b>
+             * 3. Optionally matches feat.
+             * 4. Matches the artist inside the last <b>...</b>
+             */
+            const songRegex = /<td class="text-left visitedlyr">\s*<a href="([^"]+)"[^>]*>.*?<b>"([^"]+)"<\/b>(?:\s*feat\.\s*([^<]+))?<\/span>\s*-\s*<b>([^<]+)<\/b><\/a>/gs;
             
             let match;
             while ((match = songRegex.exec(html)) !== null) {
                 results.push({
-                    url: match[1],
-                    title: match[2],
-                    featured: match[3] ? match[3].trim() : null,
-                    artist: match[4],
+                    url: match[1].startsWith('http') ? match[1] : `${this.baseUrl}${match[1]}`,
+                    title: this.cleanText(match[2]),
+                    featured: match[3] ? this.cleanText(match[3]) : null,
+                    artist: this.cleanText(match[4]),
                 });
             }
 
@@ -58,15 +63,14 @@ class AZLyricsScraper {
             const response = await this.axiosInstance.get(url);
             const html = response.data;
 
-            // Extract Artist and Song Name
-            const titleMatch = html.match(/ArtistNameNc\s*=\s*"([^"]+)";/);
-            const songMatch = html.match(/SongNameNc\s*=\s*"([^"]+)";/);
+            // Extract Artist and Song Name from scripts
+            const artistMatch = html.match(/ArtistNameNc\s*=\s*"([^"]+)";/) || html.match(/ArtistName\s*=\s*"([^"]+)";/);
+            const songMatch = html.match(/SongNameNc\s*=\s*"([^"]+)";/) || html.match(/SongName\s*=\s*"([^"]+)";/);
             
-            const artist = titleMatch ? titleMatch[1] : '';
+            const artist = artistMatch ? artistMatch[1] : '';
             const song = songMatch ? songMatch[1] : '';
 
-            // Extract Lyrics
-            // AZLyrics lyrics are usually inside a div without a class, following a specific comment
+            // Extract Lyrics using the specific comment markers
             const lyricsParts = html.split(/<!-- Usage of azlyrics\.com content by any third-party lyrics provider is prohibited by our licensing agreement\. Sorry about that\. -->/);
             
             if (lyricsParts.length < 2) {
@@ -75,13 +79,15 @@ class AZLyricsScraper {
 
             let lyricsHtml = lyricsParts[1].split(/<\/div>/)[0];
             
-            // Clean HTML tags
+            // Clean HTML tags and entities
             let lyrics = lyricsHtml
                 .replace(/<br>/g, '\n')
                 .replace(/<[^>]*>/g, '')
+                .replace(/&quot;/g, '"')
+                .replace(/&amp;/g, '&')
                 .trim();
 
-            // Extract Album Info if available
+            // Extract Album Info
             const albumMatch = html.match(/album:\s*<b>"([^"]+)"<\/b>\s*\((\d{4})\)/);
             const albumImageMatch = html.match(/class="album-image"\s*src="([^"]+)"/);
             
@@ -105,8 +111,7 @@ class AZLyricsScraper {
     }
 
     /**
-     * Fetch image and convert to Base64 to avoid Vercel form-data issues
-     * @param {string} url 
+     * Fetch image and convert to Base64
      */
     async fetchImageAsBase64(url) {
         try {
@@ -115,9 +120,20 @@ class AZLyricsScraper {
             const base64 = Buffer.from(response.data, 'binary').toString('base64');
             return `data:${contentType};base64,${base64}`;
         } catch (error) {
-            console.error('Image fetch failed:', error.message);
             return null;
         }
+    }
+
+    /**
+     * Helper to clean HTML entities from text
+     */
+    cleanText(text) {
+        return text
+            .replace(/&quot;/g, '"')
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .trim();
     }
 }
 
@@ -125,7 +141,8 @@ class AZLyricsScraper {
  * Main API Handler
  */
 export default async function handler(req, res) {
-    // Set CORS Headers
+    // Set Headers
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Access-Control-Allow-Credentials', true);
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
@@ -137,16 +154,15 @@ export default async function handler(req, res) {
         return;
     }
 
-    // Merge query and body inputs
     const inputs = { ...req.query, ...req.body };
     const { q, url } = inputs;
 
     const scraper = new AZLyricsScraper();
 
     try {
-        // 1. Show info page if no inputs provided
+        // 1. Info Page
         if (!q && !url) {
-            return res.status(200).send(JSON.stringify({
+            return res.status(200).end(JSON.stringify({
                 status: "online",
                 engine: "Tanjiro-Engine",
                 usage: {
@@ -157,27 +173,30 @@ export default async function handler(req, res) {
             }, null, 4));
         }
 
-        // 2. Handle Lyrics Extraction by URL
+        // 2. Lyrics Extraction
         if (url) {
             if (!url.includes('azlyrics.com/lyrics/')) {
-                return res.status(400).send(JSON.stringify({ error: "Invalid AZLyrics URL" }, null, 4));
+                return res.status(400).end(JSON.stringify({ error: "Invalid AZLyrics URL" }, null, 4));
             }
             const data = await scraper.getLyrics(url);
-            return res.status(200).send(JSON.stringify({ success: true, data }, null, 4));
+            return res.status(200).end(JSON.stringify({ success: true, data }, null, 4));
         }
 
-        // 3. Handle Search Query
+        // 3. Search Query
         if (q) {
             const results = await scraper.search(q);
-            return res.status(200).send(JSON.stringify({ success: true, results }, null, 4));
+            return res.status(200).end(JSON.stringify({ 
+                success: true, 
+                count: results.length,
+                results 
+            }, null, 4));
         }
 
     } catch (error) {
-        // Smart Error Handling
-        return res.status(500).send(JSON.stringify({
+        return res.status(500).end(JSON.stringify({
             success: false,
             error: error.message,
-            message: "An error occurred while processing your request. The target site might be down or blocking the request."
+            message: "An error occurred. The target site might be blocking the request or the structure has changed."
         }, null, 4));
     }
 }
