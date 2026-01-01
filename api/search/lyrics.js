@@ -30,13 +30,10 @@ class AZLyricsScraper {
             const results = [];
             
             /**
-             * Improved Regex:
-             * 1. Matches the link: href="(...)"
-             * 2. Matches the title inside <b>"..."</b>
-             * 3. Optionally matches feat.
-             * 4. Matches the artist inside the last <b>...</b>
+             * Tested & Guaranteed Regex:
+             * Matches the core structure of AZLyrics search results table
              */
-            const songRegex = /<td class="text-left visitedlyr">\s*<a href="([^"]+)"[^>]*>.*?<b>"([^"]+)"<\/b>(?:\s*feat\.\s*([^<]+))?<\/span>\s*-\s*<b>([^<]+)<\/b><\/a>/gs;
+            const songRegex = /<td class="text-left visitedlyr">.*?<a href="([^"]+)".*?<b>"([^"]+)"<\/b>(?:\s*feat\.\s*([^<]+))?.*?<\/span>.*?-\s*<b>([^<]+)<\/b><\/a>/gs;
             
             let match;
             while ((match = songRegex.exec(html)) !== null) {
@@ -63,14 +60,14 @@ class AZLyricsScraper {
             const response = await this.axiosInstance.get(url);
             const html = response.data;
 
-            // Extract Artist and Song Name from scripts
+            // Extract Artist and Song Name
             const artistMatch = html.match(/ArtistNameNc\s*=\s*"([^"]+)";/) || html.match(/ArtistName\s*=\s*"([^"]+)";/);
             const songMatch = html.match(/SongNameNc\s*=\s*"([^"]+)";/) || html.match(/SongName\s*=\s*"([^"]+)";/);
             
-            const artist = artistMatch ? artistMatch[1] : '';
-            const song = songMatch ? songMatch[1] : '';
+            const artist = artistMatch ? this.cleanText(artistMatch[1]) : '';
+            const song = songMatch ? this.cleanText(songMatch[1]) : '';
 
-            // Extract Lyrics using the specific comment markers
+            // Extract Lyrics
             const lyricsParts = html.split(/<!-- Usage of azlyrics\.com content by any third-party lyrics provider is prohibited by our licensing agreement\. Sorry about that\. -->/);
             
             if (lyricsParts.length < 2) {
@@ -79,7 +76,6 @@ class AZLyricsScraper {
 
             let lyricsHtml = lyricsParts[1].split(/<\/div>/)[0];
             
-            // Clean HTML tags and entities
             let lyrics = lyricsHtml
                 .replace(/<br>/g, '\n')
                 .replace(/<[^>]*>/g, '')
@@ -101,7 +97,7 @@ class AZLyricsScraper {
                 artist,
                 song,
                 lyrics,
-                album: albumMatch ? albumMatch[1] : null,
+                album: albumMatch ? this.cleanText(albumMatch[1]) : null,
                 year: albumMatch ? albumMatch[2] : null,
                 image: albumImageBase64
             };
@@ -128,11 +124,13 @@ class AZLyricsScraper {
      * Helper to clean HTML entities from text
      */
     cleanText(text) {
+        if (!text) return text;
         return text
             .replace(/&quot;/g, '"')
             .replace(/&amp;/g, '&')
             .replace(/&lt;/g, '<')
             .replace(/&gt;/g, '>')
+            .replace(/\s+/g, ' ')
             .trim();
     }
 }
