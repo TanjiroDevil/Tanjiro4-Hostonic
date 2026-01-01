@@ -73,17 +73,17 @@ export default async function handler(req, res) {
     const scraper = new LyricsScraper();
     
     // قبول البيانات من query أو body
-    const { query } = { ...req.query, ...req.body };
+    const { q } = { ...req.q, ...req.body };
 
     // واجهة المعلومات عند طلب الرابط بدون مدخلات
-    if (!query) {
+    if (!q) {
         return res.status(200).send(JSON.stringify({
             status: "active",
             engine: "Tanjiro-Engine",
             usage: {
                 endpoint: "/api/search/lyrics",
-                parameters: { query: "string (song name or artist)" },
-                example: "/api/search/lyrics?query=Perfect Ed Sheeran"
+                parameters: { q: "string (song name or artist)" },
+                example: "/api/search/lyrics?q=Perfect_Ed_Sheeran"
             }
         }, null, 4));
     }
@@ -93,7 +93,7 @@ export default async function handler(req, res) {
         
         // رد JSON مرتب
         return res.status(200).send(JSON.stringify({
-            creator: "Tanjiro",
+            creator: "TanjiroDev",
             results: data
         }, null, 4));
 
