@@ -16,8 +16,8 @@ class LyricsScraper {
     cleanLyrics(raw) {
         if (!raw) return null;
         return String(raw)
-            .replace(/\[?\d{1,2}:\d{2}(?:[:.]\d{1,3})?\]?/g, '') // إزالة التوقيت [00:00.00]
-            .replace(/<\/?[^>]+(>|$)/g, '') // إزالة HTML tags
+            .replace(/\[?\d{1,2}:\d{2}(?:[:.]\d{1,3})?\]?/g, '') 
+            .replace(/<\/?[^>]+(>|$)/g, '') 
             .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
             .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ')
             .replace(/\r/g, '')
@@ -30,7 +30,7 @@ class LyricsScraper {
             const response = await axios.get(this.baseUrl, {
                 params: { q: query },
                 headers: this.headers,
-                timeout: 8000 // تجنب تعليق الدالة في Vercel
+                timeout: 8000 
             });
 
             const results = response.data;
@@ -54,7 +54,7 @@ class LyricsScraper {
                 album: song.albumName,
                 duration: song.duration,
                 lyrics: cleaned,
-                thumbnail: song.albumArtUrl || null // إذا وجد رابط صورة
+                thumbnail: song.albumArtUrl || null
             };
         } catch (error) {
             throw new Error(error.message);
@@ -64,7 +64,6 @@ class LyricsScraper {
 
 // 2. API Handler (Vercel Entry Point)
 export default async function handler(req, res) {
-    // إعداد ترويسات CORS و Engine Info
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
@@ -72,38 +71,35 @@ export default async function handler(req, res) {
 
     const scraper = new LyricsScraper();
     
-    // قبول البيانات من query أو body
-    const { q } = { ...req.q, ...req.body };
+    // دعم q و query من الرابط أو من الـ body
+    const inputs = { ...req.query, ...req.body };
+    const searchQuery = inputs.q || inputs.query;
 
-    // واجهة المعلومات عند طلب الرابط بدون مدخلات
-    if (!q) {
+    if (!searchQuery) {
         return res.status(200).send(JSON.stringify({
             status: "active",
             engine: "Tanjiro-Engine",
             usage: {
                 endpoint: "/api/search/lyrics",
-                parameters: { q: "string (song name or artist)" },
-                example: "/api/search/lyrics?q=Perfect_Ed_Sheeran"
+                parameters: ["q", "query"],
+                example: "/api/search/lyrics?q=Perfect Ed Sheeran"
             }
         }, null, 4));
     }
 
     try {
-        const data = await scraper.fetchLyrics(query);
+        const data = await scraper.fetchLyrics(searchQuery);
         
-        // رد JSON مرتب
         return res.status(200).send(JSON.stringify({
-            creator: "TanjiroDev",
+            creator: "Tanjiro",
             results: data
         }, null, 4));
 
     } catch (error) {
-        // نظام معالجة الأخطاء الذكي
         return res.status(500).send(JSON.stringify({
             status: false,
             error: "Scraper Error",
-            message: error.message,
-            suggestion: "Check if the song name is correct or try again later."
+            message: error.message
         }, null, 4));
     }
 }
