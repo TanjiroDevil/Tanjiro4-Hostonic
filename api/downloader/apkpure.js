@@ -1,8 +1,8 @@
 import axios from 'axios';
 
 /**
- * Scraper Logic Class - Vercel Optimized
- * تم إصلاح كافة الأخطاء البرمجية التي تسبب الانهيار في بيئة Serverless.
+ * Scraper Logic Class - Ultimate Anti-Block Edition
+ * يستخدم هذا الإصدار ترويسات كاملة مستخرجة من طلبات حقيقية لتجاوز حماية Cloudflare.
  */
 class APKPureScraper {
     constructor() {
@@ -10,14 +10,23 @@ class APKPureScraper {
         this.mUrl = 'https://m.apkpure.com';
         this.downloadBaseUrl = 'https://d.apkpure.com';
         
-        // ترويسات ثابتة ومتوافقة مع Node.js (تمت إزالة 'document' وأي مراجع للمتصفح)
+        // ترويسات مطابقة تماماً لطلب الأندرويد الناجح الذي أرسلته
         this.headers = {
             'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
+            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
+            'Accept-Encoding': 'gzip, deflate, br, zstd',
+            'sec-ch-ua': '"Android WebView";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
+            'sec-ch-ua-mobile': '?1',
+            'sec-ch-ua-platform': '"Android"',
             'X-Requested-With': 'mark.via.gp',
-            'Cache-Control': 'no-cache',
-            'Pragma': 'no-cache'
+            'Sec-Fetch-Site': 'none',
+            'Sec-Fetch-Mode': 'navigate',
+            'Sec-Fetch-User': '?1',
+            'Sec-Fetch-Dest': 'document',
+            'dnt': '1',
+            'Connection': 'keep-alive',
+            'Upgrade-Insecure-Requests': '1'
         };
     }
 
@@ -26,52 +35,61 @@ class APKPureScraper {
      */
     async search(query) {
         try {
-            // استخدام الرابط المباشر للبحث
+            // محاولة البحث عبر الرابط المباشر لنسخة الموبايل
             const url = `${this.mUrl}/de/search?q=${encodeURIComponent(query)}`;
             
             const response = await axios.get(url, { 
                 headers: this.headers,
-                timeout: 8000,
-                validateStatus: false // لمنع الانهيار عند حدوث خطأ HTTP
+                timeout: 10000,
+                validateStatus: false
             });
+
+            // إذا استمر الحظر 403، نحاول البحث عبر رابط بديل
+            if (response.status === 403) {
+                const altUrl = `${this.baseUrl}/de/search?q=${encodeURIComponent(query)}`;
+                const altResponse = await axios.get(altUrl, { headers: this.headers, timeout: 10000, validateStatus: false });
+                if (altResponse.status === 200) return this.parseHtml(altResponse.data);
+                throw new Error(`Access Denied (403). Cloudflare is blocking Vercel IP.`);
+            }
 
             if (response.status !== 200) {
                 throw new Error(`Site returned status ${response.status}`);
             }
 
-            const html = response.data;
-            const results = [];
-
-            // Regex مرن لاستخراج البيانات من نسخة الموبايل
-            // يبحث عن الرابط، الصورة، العنوان، والمطور
-            const itemRegex = /<a class="dd " href="([^"]+)"[\s\S]*?<img[\s\S]*?src="([^"]+)"[\s\S]*?alt="([^"]+)"[\s\S]*?<p class="p1">([\s\S]*?)<\/p>[\s\S]*?<p class="p2">([\s\S]*?)<\/p>/g;
-            
-            let match;
-            let count = 0;
-            while ((match = itemRegex.exec(html)) !== null && count < 12) {
-                const rawLink = match[1];
-                const link = rawLink.startsWith('http') ? rawLink : `https://apkpure.com${rawLink}`;
-                const packageId = link.split('/').pop();
-                
-                results.push({
-                    name: match[4].replace(/<[^>]*>?/gm, '').trim(),
-                    developer: match[5].trim(),
-                    icon: match[2],
-                    package: packageId,
-                    link: link,
-                    download: {
-                        apk: `${this.downloadBaseUrl}/b/APK/${packageId}?version=latest`,
-                        xapk: `${this.downloadBaseUrl}/b/XAPK/${packageId}?version=latest`
-                    }
-                });
-                count++;
-            }
-
-            return results;
+            return this.parseHtml(response.data);
         } catch (error) {
-            console.error('Scraping Error:', error.message);
             throw error;
         }
+    }
+
+    /**
+     * تحليل HTML واستخراج البيانات
+     */
+    parseHtml(html) {
+        const results = [];
+        // Regex متطور لاستخراج البيانات
+        const itemRegex = /<a class="dd " href="([^"]+)"[\s\S]*?<img[\s\S]*?src="([^"]+)"[\s\S]*?alt="([^"]+)"[\s\S]*?<p class="p1">([\s\S]*?)<\/p>[\s\S]*?<p class="p2">([\s\S]*?)<\/p>/g;
+        
+        let match;
+        let count = 0;
+        while ((match = itemRegex.exec(html)) !== null && count < 15) {
+            const link = match[1].startsWith('http') ? match[1] : `https://apkpure.com${match[1]}`;
+            const packageId = link.split('/').pop();
+            
+            results.push({
+                name: match[4].replace(/<[^>]*>?/gm, '').trim(),
+                developer: match[5].trim(),
+                icon: match[2],
+                package: packageId,
+                link: link,
+                download: {
+                    apk: `${this.downloadBaseUrl}/b/APK/${packageId}?version=latest`,
+                    xapk: `${this.downloadBaseUrl}/b/XAPK/${packageId}?version=latest`
+                }
+            });
+            count++;
+        }
+        return results;
     }
 }
 
@@ -79,16 +97,13 @@ class APKPureScraper {
  * Vercel Serverless Function Handler
  */
 export default async function handler(req, res) {
-    // ترويسات CORS الأساسية
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
     res.setHeader('Content-Type', 'application/json');
 
-    if (req.method === 'OPTIONS') {
-        return res.status(200).end();
-    }
+    if (req.method === 'OPTIONS') return res.status(200).end();
 
     try {
         const inputs = { ...req.query, ...req.body };
@@ -98,8 +113,7 @@ export default async function handler(req, res) {
             return res.status(200).send(JSON.stringify({
                 status: "online",
                 engine: "Tanjiro-Engine",
-                usage: "/api/search/lyrics?q=Chess",
-                author: "Manus AI"
+                usage: "/api/search/lyrics?q=Chess"
             }, null, 4));
         }
 
@@ -112,11 +126,9 @@ export default async function handler(req, res) {
         }, null, 4));
 
     } catch (error) {
-        // منع الانهيار وإرجاع رسالة خطأ واضحة
         return res.status(500).send(JSON.stringify({
             success: false,
-            error: "Internal Server Error",
-            message: error.message
+            error: error.message
         }, null, 4));
     }
 }
