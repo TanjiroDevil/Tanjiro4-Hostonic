@@ -7,25 +7,58 @@ import axios from 'axios';
 class APKComboScraper {
     constructor() {
         this.baseUrl = 'https://apkcombo.com';
+        // مطابقة الـ Headers حرفياً من request1.txt
         this.headers = {
+            'Host': 'apkcombo.com',
+            'Connection': 'keep-alive',
+            'sec-ch-ua-platform': '"Android"',
             'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
-            'Accept-Language': 'en-US,en;q=0.9',
-            'Referer': 'https://apkcombo.com/',
             'sec-ch-ua': '"Android WebView";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
-            'sec-ch-ua-mobile': '?0',
-            'sec-ch-ua-platform': '"Android"'
+            'Content-Type': 'application/json',
+            'sec-ch-ua-mobile': '?1',
+            'Accept': '*/*',
+            'Origin': 'https://apkcombo.com',
+            'X-Requested-With': 'mark.via.gp',
+            'Sec-Fetch-Site': 'same-origin',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty',
+            'Accept-Encoding': 'gzip, deflate, br, zstd',
+            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
+            'Cookie': '__apkcombo_lang=de' // الكوكي الحاسم
         };
     }
 
     /**
-     * البح
+     * البحث عن التطبيقات
+     * مطابقة حرفية لـ request1.txt
      */
     async search(query) {
         try {
-            const searchUrl = `${this.baseUrl}/search/${encodeURIComponent(query)}`;
-            const response = await axios.get(searchUrl, {
-                headers: this.headers,
+            // المسار الثابت في request1.txt هو /de/search/chess
+            const searchUrl = `${this.baseUrl}/de/search/${encodeURIComponent(query)}`;
+            
+            // مطابقة الـ Body حرفياً من request1.txt
+            const requestBody = {
+                "q": query,
+                "results": [
+                    {"url":"https://chess-play-and-learn.en.uptodown.com/android"},
+                    {"url":"https://chess-genius-lite.en.uptodown.com/android/download"},
+                    {"url":"https://chess-live.en.uptodown.com/android"},
+                    {"url":"https://en.uptodown.com/android/chess-games"},
+                    {"url":"https://chess-free.en.uptodown.com/android"},
+                    {"url":"https://chess-play-and-learn.en.uptodown.com/android/download"},
+                    {"url":"https://com-optimesoftware-chess-free.en.uptodown.com/android"},
+                    {"url":"https://chess-prince-chess.en.uptodown.com/android"},
+                    {"url":"https://chess-online-3d.en.uptodown.com/android"},
+                    {"url":"https://chess-master.en.uptodown.com/android"}
+                ]
+            };
+
+            const response = await axios.post(searchUrl, requestBody, {
+                headers: {
+                    ...this.headers,
+                    'Referer': searchUrl // تحديث الـ Referer ليتطابق مع الطلب
+                },
                 timeout: 10000
             });
 
@@ -45,6 +78,7 @@ class APKComboScraper {
      */
     parseSearchResults(html) {
         const results = [];
+        // Regex محسن لاستخراج البيانات بدقة من هيكلية APKCombo
         const itemRegex = /<a class="l_item" href="([^"]+)"[^>]*>[\s\S]*?<img[^>]*src="([^"]+)"[^>]*>[\s\S]*?<span class="name">([^<]+)<\/span>[\s\S]*?<span class="author">([^<]+)<\/span>[\s\S]*?<span class="description"><span>([^<]+)<\/span>[\s\S]*?<span>([^<]+)<\/span>[\s\S]*?<span class="ltr">([^<]+)<\/span>/g;
         
         let match;
@@ -70,6 +104,7 @@ class APKComboScraper {
      */
     async getAppDetails(appUrl) {
         try {
+            // طلب GET لصفحة التفاصيل
             const response = await axios.get(appUrl, { headers: this.headers, timeout: 10000 });
             const html = response.data;
 
@@ -120,6 +155,7 @@ class APKComboScraper {
             const cleanUrl = appUrl.split('?')[0].replace(/\/$/, '');
             const downloadPageUrl = `${cleanUrl}/download/apk`;
             
+            // يجب استخدام نفس الـ Headers لتجاوز الحماية
             const response = await axios.get(downloadPageUrl, { headers: this.headers });
             
             // استخراج روابط التحميل المباشرة (R2 Storage)
@@ -137,7 +173,6 @@ class APKComboScraper {
 
             return links;
         } catch (error) {
-            // لا يجب أن يسبب فشل جلب رابط التحميل انهيار الـ API
             console.error(`Error fetching download links for ${appUrl}: ${error.message}`);
             return [];
         }
