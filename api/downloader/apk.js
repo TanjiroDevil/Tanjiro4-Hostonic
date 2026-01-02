@@ -2,42 +2,40 @@ import axios from 'axios';
 
 /**
  * Scraper Logic Class
- * منظمة لضمان النظافة والقابلية للتطوير
+ * All-in-One: Search, Details, and Download Link Extraction
  */
 class APKComboScraper {
     constructor() {
         this.baseUrl = 'https://apkcombo.com';
         this.headers = {
-            'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36',
-            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
-            'Origin': 'https://apkcombo.com',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
             'Referer': 'https://apkcombo.com/',
-            'X-Requested-With': 'mark.via.gp'
+            'sec-ch-ua': '"Google Chrome";v="119", "Chromium";v="119", "Not?A_Brand";v="24"',
+            'sec-ch-ua-mobile': '?0',
+            'sec-ch-ua-platform': '"Windows"'
         };
     }
 
     /**
-     * البحث عن التطبيقات بناءً على كلمة مفتاحية
+     * البحث عن التطبيقات
      */
     async search(query) {
         try {
-            const searchUrl = `${this.baseUrl}/de/search/${encodeURIComponent(query)}`;
-            
-            // محاكاة الطلب الموجود في request1.txt
-            // ملاحظة: الموقع قد يتطلب POST مع بيانات معينة أو GET بسيط
-            // بناءً على request1، هو POST مع نتائج من uptodown (اختياري غالباً)
-            const response = await axios.post(searchUrl, {
-                q: query,
-                results: [] // يمكن تركه فارغاً أو محاكاته
-            }, {
-                headers: {
-                    ...this.headers,
-                    'Content-Type': 'application/json'
-                }
+            const searchUrl = `${this.baseUrl}/search/${encodeURIComponent(query)}`;
+            const response = await axios.get(searchUrl, {
+                headers: this.headers,
+                timeout: 10000
             });
 
+            if (!response.data) throw new Error("Empty response from target site");
+            
             return this.parseSearchResults(response.data);
         } catch (error) {
+            if (error.response) {
+                throw new Error(`Target site returned ${error.response.status}`);
+            }
             throw new Error(`Search failed: ${error.message}`);
         }
     }
@@ -47,7 +45,6 @@ class APKComboScraper {
      */
     parseSearchResults(html) {
         const results = [];
-        // تحسين Regex ليكون أكثر مرونة مع تغييرات HTML البسيطة
         const itemRegex = /<a class="l_item" href="([^"]+)"[^>]*>[\s\S]*?<img[^>]*src="([^"]+)"[^>]*>[\s\S]*?<span class="name">([^<]+)<\/span>[\s\S]*?<span class="author">([^<]+)<\/span>[\s\S]*?<span class="description"><span>([^<]+)<\/span>[\s\S]*?<span>([^<]+)<\/span>[\s\S]*?<span class="ltr">([^<]+)<\/span>/g;
         
         let match;
@@ -57,7 +54,7 @@ class APKComboScraper {
                 id: match[1].split('/').filter(Boolean).pop(),
                 title: match[3].trim(),
                 author: match[4].trim(),
-                icon: match[2],
+                icon: match[2].startsWith('http') ? match[2] : 'https:' + match[2],
                 stats: {
                     downloads: match[5].trim(),
                     rating: match[6].trim(),
@@ -69,36 +66,80 @@ class APKComboScraper {
     }
 
     /**
-     * جلب روابط التحميل المباشرة
-     * بناءً على تحليل هيكلية APKCombo
+     * جلب كافة تفاصيل التطبيق ورابط التحميل المباشر
      */
-    async getDownloadLinks(appUrl) {
+    async getAppDetails(appUrl) {
         try {
-            // الخطوة 1: الذهاب لصفحة التحميل
-            const downloadPageUrl = appUrl.endsWith('/') ? `${appUrl}download/apk` : `${appUrl}/download/apk`;
-            const response = await axios.get(downloadPageUrl, { headers: this.headers });
+            const response = await axios.get(appUrl, { headers: this.headers, timeout: 10000 });
+            const html = response.data;
+
+            // 1. استخراج التفاصيل الأساسية
+            const details = {};
             
-            // الخطوة 2: استخراج رابط الـ APK المباشر
-            // APKCombo يستخدم روابط من نوع R2 أو Google Play
-            const dlRegex = /href="(https:\/\/apks\.[^"]+)"/g;
-            const matches = [...response.data.matchAll(dlRegex)];
-            
-            return matches.map(m => m[1]);
+            // اسم الحزمة (Package Name)
+            const packageMatch = html.match(/<a href="\/apk-downloader\/\?package=([^"]+)"/);
+            details.package = packageMatch ? packageMatch[1] : null;
+
+            // الوصف (Description)
+            const descriptionMatch = html.match(/<div class="description">([\s\S]+?)<\/div>/);
+            details.description = descriptionMatch ? descriptionMatch[1].trim().replace(/<[^>]*>?/gm, '') : null;
+
+            // معلومات إضافية (Size, Version, etc.)
+            const infoRegex = /<div class="info-table">([\s\S]+?)<\/div>/;
+            const infoTableMatch = html.match(infoRegex);
+            if (infoTableMatch) {
+                const infoTable = infoTableMatch[1];
+                const rowRegex = /<div class="row">[\s\S]*?<div class="label">([^<]+)<\/div>[\s\S]*?<div class="value">([^<]+)<\/div>/g;
+                let rowMatch;
+                while ((rowMatch = rowRegex.exec(infoTable)) !== null) {
+                    const label = rowMatch[1].trim();
+                    const value = rowMatch[2].trim();
+                    if (label === 'Größe' || label === 'Size') details.size = value;
+                    if (label === 'Version') details.version = value;
+                    if (label === 'Aktualisiert' || label === 'Updated') details.updated = value;
+                    if (label === 'Erforderliche Android-Version' || label === 'Requires Android') details.requires_android = value;
+                }
+            }
+
+            // 2. جلب رابط التحميل المباشر
+            const downloadLinks = await this.getDownloadLinks(appUrl);
+            details.download_link = downloadLinks.length > 0 ? downloadLinks[0] : null;
+
+            return details;
+
         } catch (error) {
-            throw new Error(`Failed to fetch download links: ${error.message}`);
+            throw new Error(`Failed to fetch app details: ${error.message}`);
         }
     }
 
     /**
-     * تحويل الصور إلى Base64 لتجنب مشاكل Vercel
+     * جلب روابط التحميل المباشرة
      */
-    async toBase64(url) {
+    async getDownloadLinks(appUrl) {
         try {
-            const response = await axios.get(url, { responseType: 'arraybuffer' });
-            const buffer = Buffer.from(response.data, 'binary');
-            return `data:${response.headers['content-type']};base64,${buffer.toString('base64')}`;
-        } catch (e) {
-            return url; // العودة للرابط الأصلي في حال الفشل
+            const cleanUrl = appUrl.split('?')[0].replace(/\/$/, '');
+            const downloadPageUrl = `${cleanUrl}/download/apk`;
+            
+            const response = await axios.get(downloadPageUrl, { headers: this.headers });
+            
+            // استخراج روابط التحميل المباشرة (R2 Storage)
+            const dlRegex = /href="(https:\/\/apks\.[^"]+)"/g;
+            const matches = [...response.data.matchAll(dlRegex)];
+            
+            const links = matches.map(m => m[1]);
+            
+            if (links.length === 0) {
+                // محاولة استخراج روابط بديلة إذا لم تكن R2
+                const altDlRegex = /href="([^"]+\.apk[^"]*)"/g;
+                const altMatches = [...response.data.matchAll(altDlRegex)];
+                return altMatches.map(m => m[1].startsWith('http') ? m[1] : this.baseUrl + m[1]);
+            }
+
+            return links;
+        } catch (error) {
+            // لا يجب أن يسبب فشل جلب رابط التحميل انهيار الـ API
+            console.error(`Error fetching download links for ${appUrl}: ${error.message}`);
+            return [];
         }
     }
 }
@@ -110,65 +151,72 @@ export default async function handler(req, res) {
     // ترويسات CORS كاملة
     res.setHeader('Access-Control-Allow-Credentials', true);
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-    res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
+    res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Content-Type');
+    
+    // ترويسات مخصصة ونوع المحتوى JSON
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
     if (req.method === 'OPTIONS') {
         res.status(200).end();
         return;
     }
 
-    // دمج المدخلات من query و body
     const inputs = { ...req.query, ...req.body };
-    const { q, action } = inputs;
+    const query = inputs.q || inputs.search;
 
-    // واجهة المعلومات عند طلب الرابط بدون مدخلات
-    if (!q && !action) {
-        return res.status(200).send(JSON.stringify({
+    // واجهة المعلومات
+    if (!query) {
+        const info = {
             status: true,
-            message: "APKDL API is Running",
+            message: "APK Combo Scraper API is Running (All-in-One)",
             engine: "Tanjiro-Engine",
             usage: {
-                search: "/api/search/apkdl?q=chess",
-                details: "/api/search/apkdl?action=details&link=URL"
+                search_and_details: "/api/search/apk?q=chess"
             },
-            author: "Manus AI"
-        }, null, 4));
+            note: "This API performs search and fetches full details/download link for the first result automatically."
+        };
+        return res.status(200).end(JSON.stringify(info, null, 4));
     }
 
     const scraper = new APKComboScraper();
 
     try {
-        let data;
-        if (action === 'download' || action === 'details') {
-            const link = inputs.link || inputs.url;
-            if (!link) throw new Error("Parameter 'link' is required for download action");
-            
-            const downloadLinks = await scraper.getDownloadLinks(link);
-            data = {
-                app_url: link,
-                download_links: downloadLinks
-            };
-        } else {
-            // البحث الافتراضي
-            data = await scraper.search(q);
+        // 1. البحث عن التطبيق
+        const searchResults = await scraper.search(query);
+
+        if (searchResults.length === 0) {
+            return res.status(404).end(JSON.stringify({
+                status: false,
+                error: "Not Found",
+                message: `No results found for query: ${query}`
+            }, null, 4));
         }
 
-        // رد JSON مرتب
-        res.status(200).send(JSON.stringify({
+        // 2. جلب التفاصيل الكاملة ورابط التحميل لأول نتيجة
+        const firstResult = searchResults[0];
+        const details = await scraper.getAppDetails(firstResult.url);
+
+        // 3. دمج النتائج
+        const finalResult = {
+            ...firstResult,
+            ...details
+        };
+
+        // إرسال الرد
+        return res.status(200).end(JSON.stringify({
             status: true,
             creator: "Tanjiro-Engine",
-            results: data
+            results: finalResult
         }, null, 4));
 
     } catch (error) {
-        // نظام معالجة أخطاء ذكي
-        res.status(500).send(JSON.stringify({
+        return res.status(500).end(JSON.stringify({
             status: false,
             error: "Internal Server Error",
             message: error.message,
-            tip: "Check if the target site is down or your query is invalid"
+            tip: "The target site might be down or the scraping logic needs adjustment."
         }, null, 4));
     }
 }
