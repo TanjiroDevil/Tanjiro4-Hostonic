@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Download, Zap, Gamepad2, Image, Search, Wrench, Copy, ExternalLink, ChevronRight } from 'lucide-react';
+import { Download, Zap, Gamepad2, Image, Search, Wrench, Copy, ExternalLink, ChevronRight, ChevronDown } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { SectionBackground } from '../components/SectionBackground';
 
 interface Endpoint {
@@ -111,6 +112,7 @@ export function APIsPage() {
   const [apiCategories, setApiCategories] = useState<APICategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [copiedStates, setCopiedStates] = useState<CopiedState>({});
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     loadAPIs();
@@ -150,6 +152,18 @@ export function APIsPage() {
     }, 2000);
   };
 
+  const toggleCategory = (categoryId: string) => {
+    setExpandedCategories(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(categoryId)) {
+        newSet.delete(categoryId);
+      } else {
+        newSet.add(categoryId);
+      }
+      return newSet;
+    });
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-gray-900 to-gray-950 flex items-center justify-center pt-20">
@@ -186,84 +200,127 @@ export function APIsPage() {
         </div>
       </header>
 
-      {/* API Categories Grid */}
+      {/* API Categories Accordion */}
       <section className="container mx-auto px-4 py-16 relative overflow-hidden">
         <SectionBackground />
-        <div className="relative z-10 grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {apiCategories.map((category) => {
-            const IconComponent = iconMap[category.icon_name] || Zap;
-            return (
-              <div
-                key={category.id}
-                className="bg-gray-800/40 backdrop-blur-sm rounded-xl shadow-lg border border-gray-700/50 hover:border-blue-500/50 transition-all duration-300 overflow-hidden group"
-              >
-                {/* Category Header */}
-                <div className="p-6 border-b border-gray-700/30 bg-gradient-to-r from-gray-800/20 to-transparent">
-                  <div className="flex items-center gap-3 mb-2">
-                    <div className="bg-blue-500/20 p-2 rounded-lg group-hover:bg-blue-500/30 transition-colors">
-                      <IconComponent className="h-6 w-6 text-blue-500" />
+        <div className="relative z-10 max-w-4xl mx-auto space-y-3">
+          <h2 className="text-3xl font-bold text-white mb-8 text-center">Browse All APIs</h2>
+          <AnimatePresence mode="popLayout">
+            {apiCategories.map((category) => {
+              const IconComponent = iconMap[category.icon_name] || Zap;
+              const isExpanded = expandedCategories.has(category.id);
+
+              return (
+                <motion.div
+                  key={category.id}
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.3 }}
+                  className="bg-gray-800/40 backdrop-blur-sm rounded-lg border border-gray-700/50 overflow-hidden shadow-lg hover:border-blue-500/50 transition-colors duration-300"
+                >
+                  {/* Category Header - Accordion Toggle */}
+                  <button
+                    onClick={() => toggleCategory(category.id)}
+                    className="w-full px-6 py-5 flex items-center justify-between bg-gradient-to-r from-gray-800/20 to-transparent hover:from-gray-800/40 hover:to-transparent transition-colors duration-300 group"
+                  >
+                    <div className="flex items-center gap-4 flex-1 text-left">
+                      <div className="bg-blue-500/20 p-2.5 rounded-lg group-hover:bg-blue-500/30 transition-colors">
+                        <IconComponent className="h-5 w-5 text-blue-500" />
+                      </div>
+                      <div className="flex-1">
+                        <h3 className="text-xl font-bold text-white group-hover:text-blue-300 transition-colors">
+                          {category.category_name}
+                        </h3>
+                        <p className="text-gray-400 text-xs mt-0.5">{category.category_description}</p>
+                      </div>
                     </div>
-                    <h3 className="text-2xl font-bold text-white">{category.category_name}</h3>
-                  </div>
-                  <p className="text-gray-400 text-sm">{category.category_description}</p>
-                </div>
+                    <motion.div
+                      animate={{ rotate: isExpanded ? 180 : 0 }}
+                      transition={{ duration: 0.3 }}
+                      className="ml-4"
+                    >
+                      <ChevronDown className="h-5 w-5 text-blue-400 flex-shrink-0" />
+                    </motion.div>
+                  </button>
 
-                {/* Endpoints */}
-                <div className="p-6 space-y-3">
-                  {category.endpoints && category.endpoints.length > 0 ? (
-                    category.endpoints.map((endpoint, idx) => {
-                      const endpointId = `${category.id}-${idx}`;
-                      const methodColors: { [key: string]: string } = {
-                        'GET': 'bg-green-500/20 text-green-400',
-                        'POST': 'bg-blue-500/20 text-blue-400',
-                        'PUT': 'bg-yellow-500/20 text-yellow-400',
-                        'DELETE': 'bg-red-500/20 text-red-400',
-                      };
+                  {/* Endpoints - Animated Content */}
+                  <AnimatePresence>
+                    {isExpanded && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.3 }}
+                        className="border-t border-gray-700/30"
+                      >
+                        <div className="p-6 space-y-3 bg-gray-900/20">
+                          {category.endpoints && category.endpoints.length > 0 ? (
+                            category.endpoints.map((endpoint, idx) => {
+                              const endpointId = `${category.id}-${idx}`;
+                              const methodColors: { [key: string]: string } = {
+                                'GET': 'bg-green-500/20 text-green-400 border border-green-500/30',
+                                'POST': 'bg-blue-500/20 text-blue-400 border border-blue-500/30',
+                                'PUT': 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30',
+                                'DELETE': 'bg-red-500/20 text-red-400 border border-red-500/30',
+                              };
 
-                      return (
-                        <div
-                          key={idx}
-                          className="bg-gray-900/50 rounded-lg p-3 border border-gray-700/30 hover:border-blue-500/30 transition-all group/item"
-                        >
-                          <div className="flex items-start justify-between gap-2 mb-2">
-                            <div className="flex items-center gap-2 flex-1 min-w-0">
-                              <span className={`${methodColors[endpoint.method]} px-2 py-1 rounded text-xs font-mono font-bold whitespace-nowrap`}>
-                                {endpoint.method}
-                              </span>
-                              <span className="text-gray-300 text-sm truncate">{endpoint.endpoint_name}</span>
-                            </div>
-                            <button
-                              onClick={() => copyToClipboard(endpoint.path, endpointId)}
-                              className="text-gray-500 hover:text-blue-400 transition-colors opacity-0 group-hover/item:opacity-100"
-                              title="Copy endpoint"
-                            >
-                              {copiedStates[endpointId] ? (
-                                <span className="text-xs text-green-400">Copied!</span>
-                              ) : (
-                                <Copy className="h-4 w-4" />
-                              )}
-                            </button>
-                          </div>
-                          <code className="text-gray-400 text-xs font-mono block truncate bg-gray-950/50 px-2 py-1 rounded">
-                            {endpoint.path}
-                          </code>
+                              return (
+                                <motion.div
+                                  key={idx}
+                                  initial={{ opacity: 0, x: -10 }}
+                                  animate={{ opacity: 1, x: 0 }}
+                                  transition={{ duration: 0.2, delay: idx * 0.05 }}
+                                  className="bg-gray-800/40 rounded-lg p-4 border border-gray-700/40 hover:border-blue-500/40 hover:bg-gray-800/60 transition-all duration-300 group/item"
+                                >
+                                  <div className="flex items-start justify-between gap-3 mb-3">
+                                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                                      <span className={`${methodColors[endpoint.method]} px-2.5 py-1 rounded text-xs font-mono font-bold whitespace-nowrap`}>
+                                        {endpoint.method}
+                                      </span>
+                                      <span className="text-gray-200 text-sm font-medium truncate hover:text-blue-300 transition-colors">
+                                        {endpoint.endpoint_name}
+                                      </span>
+                                    </div>
+                                    <motion.button
+                                      whileHover={{ scale: 1.1 }}
+                                      whileTap={{ scale: 0.95 }}
+                                      onClick={() => copyToClipboard(endpoint.path, endpointId)}
+                                      className="text-gray-500 hover:text-blue-400 transition-colors flex-shrink-0"
+                                      title="Copy endpoint"
+                                    >
+                                      {copiedStates[endpointId] ? (
+                                        <span className="text-xs text-green-400 font-semibold">Copied!</span>
+                                      ) : (
+                                        <Copy className="h-4 w-4" />
+                                      )}
+                                    </motion.button>
+                                  </div>
+                                  <code className="text-gray-400 text-xs font-mono block bg-gray-950/40 px-3 py-2 rounded border border-gray-700/30 break-all hover:border-blue-500/30 transition-colors">
+                                    {endpoint.path}
+                                  </code>
+                                </motion.div>
+                              );
+                            })
+                          ) : (
+                            <p className="text-gray-400 text-sm text-center py-4">No endpoints available</p>
+                          )}
                         </div>
-                      );
-                    })
-                  ) : (
-                    <p className="text-gray-400 text-sm">No endpoints yet</p>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
 
-        {apiCategories.length === 0 && (
-          <div className="relative z-10 text-center py-12">
-            <p className="text-gray-400 text-lg">No API categories available yet</p>
-          </div>
-        )}
+          {apiCategories.length === 0 && (
+            <div className="relative z-10 text-center py-12">
+              <p className="text-gray-400 text-lg">No API categories available yet</p>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Code Example Section */}
