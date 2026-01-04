@@ -26,16 +26,23 @@ export default async function handler(req, res) {
             return res.status(404).json({
                 status: false,
                 creator: "TanjiroDev ✨",
-                error: "No image found",
+                error: "No image found for this prompt",
             });
         }
 
-        const imageResponse = await axios.get(imageUrl, { responseType: 'arraybuffer' });
+        // جلب الصورة الحقيقية
+        const imageResponse = await axios.get(imageUrl, { 
+            responseType: 'arraybuffer',
+            headers: { 'User-Agent': 'Mozilla/5.0' } 
+        });
+
         res.setHeader("Content-Type", "image/jpeg");
-        res.send(Buffer.from(imageResponse.data, 'binary'));
+        res.setHeader("Cache-Control", "public, max-age=86400"); // تخزين مؤقت ليوم
+        return res.send(Buffer.from(imageResponse.data));
+
     } catch (error) {
         console.error("Error generating image:", error.message);
-        res.status(500).json({
+        return res.status(500).json({
             status: false,
             creator: "TanjiroDev ✨",
             error: "Internal Server Error",
@@ -44,22 +51,41 @@ export default async function handler(req, res) {
 }
 
 async function getImageUrl(query) {
+    // نستخدم محرك بحث الصور الخاص بالموقع
     const searchUrl = `https://prompthero.com/search?q=${encodeURIComponent(query)}`;
 
     try {
-        const { data } = await axios.get(searchUrl);
-        const $ = cheerio.load(data);
-        
-        const imageUrls = $('img').map((_, element) => {
-            const src = $(element).attr('src');
-            return src && (src.startsWith('http') || src.startsWith('//')) 
-                ? src.startsWith('//') ? `https:${src}` : src
-                : null;
-        }).get();
+        const { data } = await axios.get(searchUrl, {
+            headers: {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+            }
+        });
 
-        return imageUrls.length > 0 ? imageUrls[0] : null;
+        const $ = cheerio.load(data);
+        let results = [];
+
+        // محاولة جلب الصور من الـ Grid الخاص بالموقع
+        $('img.prompt-target-image, img.card-img-top').each((_, el) => {
+            const src = $(el).attr('data-src') || $(el).attr('src');
+            if (src && src.includes('http')) {
+                results.push(src);
+            }
+        });
+
+        // إذا لم نجد في الكلاسات المحددة، نبحث عن أي صورة كبيرة
+        if (results.length === 0) {
+            $('img').each((_, el) => {
+                const src = $(el).attr('src');
+                if (src && src.includes('images.prompthero.com')) {
+                    results.push(src);
+                }
+            });
+        }
+
+        return results.length > 0 ? results[0] : null;
     } catch (error) {
-        console.error('Error scraping PromptHero:', error.message);
+        console.error('Scraping error:', error.message);
         return null;
     }
 }
