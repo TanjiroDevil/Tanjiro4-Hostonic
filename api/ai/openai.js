@@ -49,7 +49,7 @@ export default async function handler(req, res) {
     if (!query) {
         return res.status(200).send(JSON.stringify({
             status: "active",
-            creator: "TanjiroDev ✨🖤",
+            info: "OpenAi API By TanjiroDev ✨🖤",
             engine: "Tanjiro-Engine (AI)",
             usage: {
                 endpoint: "/api/ai/openai",
