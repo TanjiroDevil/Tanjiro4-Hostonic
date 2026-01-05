@@ -95,7 +95,8 @@ export default async function handler(req, res) {
     if (!prompt) {
         return res.status(200).send(JSON.stringify({
             status: "active",
-            creator: "TanjiroDev ✨🖤",
+            API: "GPT-4o API Chat",
+            Dev: "TanjiroDev ✨🖤",
             usage: { endpoint: "/api/ai/chatgpt", parameters: ["q", "prompt"] }
         }, null, 4));
     }
