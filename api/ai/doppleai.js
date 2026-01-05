@@ -13,7 +13,7 @@ class DoppleScraper {
 
     async chat(prompt) {
         try {
-            // إضافة تعليمة إجبارية للرد باللغة العربية قبل النص الأصلي
+            // توجيه الموديل للرد بالعربية
             const arabicPrompt = `Answer in Arabic: ${prompt}`;
 
             const response = await axios.post(this.url, {
@@ -24,52 +24,49 @@ class DoppleScraper {
                 username: "mn0uvp2fhv",
                 persona_name: "DoppleAI",
                 id: "46db0561-cb3e-43d9-8f50-40b3e3c84713",
-                userQuery: arabicPrompt, // إرسال السؤال باللغة المطلوبة
+                userQuery: arabicPrompt,
             }, {
                 headers: this.headers,
-                timeout: 20000
+                timeout: 25000
             });
 
-            // التحقق من وجود رد صالح
             if (!response.data || !response.data.response) {
                 throw new Error("Empty response from DoppleAI");
             }
 
-            return response.data.response;
+            let result = response.data.response;
+
+            // تنظيف الرد من أي تعابير بين أقواس مثل (tersenyum lembut)
+            // هذا التعبير النمطي يحذف الأقواس وما بداخلها تماماً
+            result = result.replace(/\(.*?\)/g, '').trim();
+
+            return result;
         } catch (error) {
-            // نظام معالجة الأخطاء الذكي
             const errorMsg = error.response?.data?.message || error.message;
             throw new Error(errorMsg);
         }
     }
 }
 
-// 2. API Handler (Vercel Entry Point)
+// 2. API Handler
 export default async function handler(req, res) {
-    // إعداد ترويسات الاستجابة الاحترافية
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
     res.setHeader('Content-Type', 'application/json');
 
     const scraper = new DoppleScraper();
-    
-    // قبول البيانات من query أو body (دعم q و prompt)
     const inputs = { ...req.query, ...req.body };
     const prompt = inputs.q || inputs.prompt || inputs.text;
 
-    // واجهة المعلومات عند طلب الرابط بدون مدخلات
     if (!prompt) {
         return res.status(200).send(JSON.stringify({
             status: "active",
             creator: "TanjiroDev ✨🖤",
-            engine: "DoppleAI (Arabic-Enabled)",
+            engine: "DoppleAI (Clean Arabic)",
             usage: {
                 endpoint: "/api/ai/dopple",
-                parameters: {
-                    q: "Your question (string)",
-                    prompt: "Alternative parameter name"
-                },
+                parameters: ["q", "prompt"],
                 example: "/api/ai/dopple?q=كيف حالك؟"
             }
         }, null, 4));
@@ -78,7 +75,6 @@ export default async function handler(req, res) {
     try {
         const result = await scraper.chat(prompt);
         
-        // رد JSON مرتب وجميل
         return res.status(200).send(JSON.stringify({
             status: true,
             creator: "TanjiroDev ✨🖤",
@@ -88,7 +84,6 @@ export default async function handler(req, res) {
         }, null, 4));
 
     } catch (error) {
-        // الرد في حالة الخطأ
         return res.status(500).send(JSON.stringify({
             status: false,
             creator: "TanjiroDev ✨🖤",
