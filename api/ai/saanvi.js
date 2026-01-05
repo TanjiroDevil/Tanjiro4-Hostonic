@@ -89,8 +89,8 @@ export default async function handler(req, res) {
     if (!text) {
         return res.status(200).send(JSON.stringify({
             status: "active",
-            creator: "TanjiroDev ✨🖤",
-            engine: "Saanvi-AI (Stream-to-JSON)",
+            Dev: "TanjiroDev ✨🖤",
+            engine: "Saanvi-AI API For News",
             usage: {
                 endpoint: "/api/ai/saanvi",
                 parameters: ["q", "text"],
