@@ -63,7 +63,7 @@ export default async function handler(req, res) {
         return res.status(200).send(JSON.stringify({
             status: "active",
             creator: "TanjiroDev ✨🖤",
-            engine: "DoppleAI (Clean Arabic)",
+            engine: "DoppleAI API Chat By Tanjiro",
             usage: {
                 endpoint: "/api/ai/dopple",
                 parameters: ["q", "prompt"],
