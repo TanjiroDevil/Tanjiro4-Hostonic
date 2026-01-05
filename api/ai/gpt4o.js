@@ -4,25 +4,19 @@ import FormData from "form-data";
 
 class ChatGPT4O {
     constructor() {
-        this.baseUrl = "https://chatgpt4o.one/";
-        this.ajaxUrl = "https://chatgpt4o.one/wp-admin/admin-ajax.php";
-        // ترويسات متصفح حقيقية وشاملة
-        this.commonHeaders = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        // نستخدم نفس الهيدرز التي كانت في كودك الأصلي حرفياً
+        this.getHeaders = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, seperti Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9,ar;q=0.8",
-            "Cache-Control": "no-cache",
-            "Pragma": "no-cache",
-            "Sec-Ch-Ua": '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
-            "Sec-Ch-Ua-Mobile": "?0",
-            "Sec-Ch-Ua-Platform": '"Windows"',
+            "Accept-Language": "en-US,en;q=0.9",
+            "Accept-Encoding": "gzip, deflate, br",
+            "Connection": "keep-alive",
+            "Upgrade-Insecure-Requests": "1",
             "Sec-Fetch-Dest": "document",
             "Sec-Fetch-Mode": "navigate",
             "Sec-Fetch-Site": "none",
-            "Sec-Fetch-User": "?1",
-            "Upgrade-Insecure-Requests": "1"
+            "Sec-Fetch-User": "?1"
         };
-        this.cookies = ""; // لتخزين الكوكيز بين الطلبات
     }
 
     generateRandomString(length) {
@@ -36,33 +30,26 @@ class ChatGPT4O {
 
     async getNonce() {
         try {
-            const response = await axios.get(this.baseUrl, { 
-                headers: this.commonHeaders 
+            const { data } = await axios.get("https://chatgpt4o.one/", {
+                headers: this.getHeaders
             });
-            
-            // حفظ الكوكيز التي أرسلها الموقع
-            if (response.headers['set-cookie']) {
-                this.cookies = response.headers['set-cookie'].map(c => c.split(';')[0]).join('; ');
-            }
-
-            const $ = cheerio.load(response.data);
-            const nonce = $("div.wpaicg-chat-shortcode").attr("data-nonce");
-            if (!nonce) throw new Error("Could not find security nonce in HTML.");
-            return nonce;
+            const $ = cheerio.load(data);
+            return $("div.wpaicg-chat-shortcode").attr("data-nonce") || null;
         } catch (error) {
-            throw new Error(`Access Denied (403) or Nonce missing: ${error.message}`);
+            return null;
         }
     }
 
     async chat(msg) {
         try {
             const nonce = await this.getNonce();
+            if (!nonce) throw new Error("Failed to get nonce.");
+
             const clientId = this.generateRandomString(10);
-            
             const formData = new FormData();
             formData.append("_wpnonce", nonce);
             formData.append("post_id", 11);
-            formData.append("url", this.baseUrl);
+            formData.append("url", "https://chatgpt4o.one/");
             formData.append("action", "wpaicg_chat_shortcode_message");
             formData.append("message", msg);
             formData.append("bot_id", 0);
@@ -70,25 +57,27 @@ class ChatGPT4O {
             formData.append("wpaicg_chat_history", JSON.stringify([]));
             formData.append("wpaicg_chat_client_id", clientId);
 
-            const { data } = await axios.post(this.ajaxUrl, formData, {
-                headers: {
-                    ...this.commonHeaders,
-                    ...formData.getHeaders(),
-                    "Accept": "application/json, text/javascript, */*; q=0.01",
-                    "X-Requested-With": "XMLHttpRequest",
-                    "Origin": "https://chatgpt4o.one",
-                    "Referer": "https://chatgpt4o.one/",
-                    "Cookie": this.cookies // إرسال الكوكيز لإثبات أننا نفس الزائر
-                },
-                timeout: 30000
-            });
+            const { data } = await axios.post(
+                "https://chatgpt4o.one/wp-admin/admin-ajax.php",
+                formData,
+                {
+                    headers: {
+                        ...formData.getHeaders(), // هذا السطر حيوي جداً لعمل FormData
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, seperti Gecko) Chrome/120.0.0.0 Safari/537.36",
+                        "Accept": "application/json, text/javascript, */*; q=0.01",
+                        "Accept-Encoding": "gzip, deflate, br",
+                        "Accept-Language": "en-US,en;q=0.9",
+                        "Origin": "https://chatgpt4o.one",
+                        "Referer": "https://chatgpt4o.one/",
+                        "X-Requested-With": "XMLHttpRequest",
+                        "Connection": "keep-alive"
+                    }
+                }
+            );
 
-            // التعامل مع ردود الأخطاء من السيرفر نفسه
-            if (data.success === false) throw new Error(data.data || "AI Provider returned success:false");
-            
-            return data.data || data; 
+            return data;
         } catch (error) {
-            throw new Error(error.message);
+            throw error;
         }
     }
 }
@@ -107,7 +96,6 @@ export default async function handler(req, res) {
         return res.status(200).send(JSON.stringify({
             status: "active",
             creator: "TanjiroDev ✨🖤",
-            engine: "ChatGPT-4O (Tanjiro-Engine)",
             usage: { endpoint: "/api/ai/chatgpt", parameters: ["q", "prompt"] }
         }, null, 4));
     }
@@ -117,7 +105,7 @@ export default async function handler(req, res) {
         return res.status(200).send(JSON.stringify({
             status: true,
             creator: "TanjiroDev ✨🖤",
-            results: { answer: response }
+            results: response
         }, null, 4));
     } catch (error) {
         return res.status(500).send(JSON.stringify({
