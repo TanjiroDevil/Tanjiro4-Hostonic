@@ -179,7 +179,7 @@ export function NotFoundPage() {
           className="mt-12 pt-8 border-t border-gray-700/30"
         >
           <p className="text-gray-400 text-sm">
-            Need help? <a href="mailto:support@tanjidev.com" className="text-blue-400 hover:text-blue-300 transition-colors underline">Contact our support team</a>
+            Need help? <a href="mailto:masg.mgaass@gmail.com" className="text-blue-400 hover:text-blue-300 transition-colors underline">Contact our support team</a>
           </p>
         </motion.div>
       </motion.div>
