@@ -8,6 +8,7 @@ import { PricingPage } from './pages/PricingPage';
 import { ContactPage } from './pages/ContactPage';
 import { AuthPage } from './pages/AuthPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { AdminLayout } from './components/AdminLayout';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { AdminUsers } from './pages/admin/AdminUsers';
@@ -74,6 +75,9 @@ function App() {
         <Route path="contact" element={<ContactPage />} />
         <Route path="profile" element={<ProfilePage />} />
       </Route>
+
+      {/* 404 Not Found - Catch All Route */}
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 }
