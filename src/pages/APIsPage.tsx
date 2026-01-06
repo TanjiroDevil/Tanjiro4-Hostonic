@@ -52,10 +52,11 @@ const DEFAULT_APIS: APICategory[] = [
     category_description: 'Leverage advanced AI models for intelligent processing',
     icon_name: 'Zap',
     endpoints: [
-      { id: '2-1', endpoint_name: 'ChatGPT4', method: 'POST', path: '/api/ai/chat' },
-      { id: '2-2', endpoint_name: 'Image Analysis', method: 'POST', path: '/api/ai/analyze-image' },
-      { id: '2-3', endpoint_name: 'Text Generation', method: 'POST', path: '/api/ai/generate' },
-      { id: '2-4', endpoint_name: 'Sentiment Analysis', method: 'POST', path: '/api/ai/sentiment' },
+      { id: '2-1', endpoint_name: 'ChatGPT-4o', method: 'POST', path: '/api/ai/gpt4o' },
+      { id: '2-2', endpoint_name: 'Gemini', method: 'POST', path: '/api/ai/gemini' },
+      { id: '2-3', endpoint_name: 'Image Analysis', method: 'POST', path: '/api/ai/analyze-image' },
+      { id: '2-4', endpoint_name: 'Text Generation', method: 'POST', path: '/api/ai/generate' },
+      { id: '2-5', endpoint_name: 'Sentiment Analysis', method: 'POST', path: '/api/ai/sentiment' },
     ]
   },
   {
