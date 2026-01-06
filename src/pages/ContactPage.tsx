@@ -91,7 +91,7 @@ export function ContactPage() {
                   </div>
                   <div className="flex items-center">
                     <Mail className="h-5 w-5 text-blue-500 mr-3" />
-                    <span className="text-gray-300">support@hostonic.com</span>
+                    <span className="text-gray-300">masg.mgaass@gmail.com</span>
                   </div>
                   <div className="flex items-center">
                     <MapPin className="h-5 w-5 text-blue-500 mr-3" />
