@@ -40,8 +40,8 @@ const DEFAULT_APIS: APICategory[] = [
     category_description: 'Download and extract content from various sources with ease',
     icon_name: 'Download',
     endpoints: [
-      { id: '1-1', endpoint_name: 'Instagram Posts', method: 'GET', path: '/api/download/instagram' },
-      { id: '1-2', endpoint_name: 'TikTok Videos', method: 'GET', path: '/api/download/tiktok' },
+      { id: '1-1', endpoint_name: 'Instagram Posts', method: 'GET', path: '/api/downloader/snaptube?url=' },
+      { id: '1-2', endpoint_name: 'TikTok Videos', method: 'GET', path: '/api/downloader/snaptube?url=' },
       { id: '1-3', endpoint_name: 'YouTube Videos', method: 'GET', path: '/api/download/youtube' },
       { id: '1-4', endpoint_name: 'Twitter Media', method: 'GET', path: '/api/download/twitter' },
     ]
@@ -52,7 +52,7 @@ const DEFAULT_APIS: APICategory[] = [
     category_description: 'Leverage advanced AI models for intelligent processing',
     icon_name: 'Zap',
     endpoints: [
-      { id: '2-1', endpoint_name: 'Chat Completion', method: 'POST', path: '/api/ai/chat' },
+      { id: '2-1', endpoint_name: 'ChatGPT4', method: 'POST', path: '/api/ai/chat' },
       { id: '2-2', endpoint_name: 'Image Analysis', method: 'POST', path: '/api/ai/analyze-image' },
       { id: '2-3', endpoint_name: 'Text Generation', method: 'POST', path: '/api/ai/generate' },
       { id: '2-4', endpoint_name: 'Sentiment Analysis', method: 'POST', path: '/api/ai/sentiment' },
