@@ -7,7 +7,6 @@
 [functions]
   directory = "api"
   node_bundle = true
-  included_files = ["api/**"]
 
 # توجيه روابط الـ API لتعمل مثل Vercel
 [[redirects]]
