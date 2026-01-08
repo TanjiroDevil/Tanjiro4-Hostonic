@@ -1,6 +1,7 @@
 import axios from "axios";
 import * as cheerio from "cheerio";
 import FormData from "form-data";
+import https from "https";
 
 class ChatGPT4O {
     constructor() {
@@ -8,7 +9,11 @@ class ChatGPT4O {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9",
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache"
         };
+        // وكيل اتصال لتجاوز بعض قيود الـ TLS في خوادم Netlify
+        this.agent = new https.Agent({ rejectUnauthorized: false });
     }
 
     generateRandomString(length) {
@@ -24,48 +29,49 @@ class ChatGPT4O {
         try {
             const { data } = await axios.get("https://chatgpt4o.one/", {
                 headers: this.getHeaders,
-                timeout: 10000
+                httpsAgent: this.agent,
+                timeout: 15000
             });
             const $ = cheerio.load(data);
-            return $("div.wpaicg-chat-shortcode").attr("data-nonce") || null;
+            const nonce = $("div.wpaicg-chat-shortcode").attr("data-nonce");
+            return nonce || null;
         } catch (error) {
+            console.error("Nonce Error:", error.message);
             return null;
         }
     }
 
     async chat(msg) {
+        const nonce = await this.getNonce();
+        if (!nonce) throw new Error("Failed to get nonce (Security Block or Network Issue).");
+
+        const clientId = this.generateRandomString(10);
+        const formData = new FormData();
+        formData.append("_wpnonce", nonce);
+        formData.append("post_id", 11);
+        formData.append("url", "https://chatgpt4o.one/");
+        formData.append("action", "wpaicg_chat_shortcode_message");
+        formData.append("message", msg);
+        formData.append("bot_id", 0);
+        formData.append("chatbot_identity", "shortcode");
+        formData.append("wpaicg_chat_history", JSON.stringify([]));
+        formData.append("wpaicg_chat_client_id", clientId);
+
         try {
-            const nonce = await this.getNonce();
-            if (!nonce) throw new Error("Failed to get nonce.");
-
-            const clientId = this.generateRandomString(10);
-            const formData = new FormData();
-            formData.append("_wpnonce", nonce);
-            formData.append("post_id", 11);
-            formData.append("url", "https://chatgpt4o.one/");
-            formData.append("action", "wpaicg_chat_shortcode_message");
-            formData.append("message", msg);
-            formData.append("bot_id", 0);
-            formData.append("chatbot_identity", "shortcode");
-            formData.append("wpaicg_chat_history", JSON.stringify([]));
-            formData.append("wpaicg_chat_client_id", clientId);
-
             const { data } = await axios.post(
                 "https://chatgpt4o.one/wp-admin/admin-ajax.php",
                 formData,
                 {
                     headers: {
                         ...formData.getHeaders(),
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                        "Accept": "application/json, text/javascript, */*; q=0.01",
-                        "Origin": "https://chatgpt4o.one",
+                        "User-Agent": this.getHeaders["User-Agent"],
                         "Referer": "https://chatgpt4o.one/",
                         "X-Requested-With": "XMLHttpRequest"
                     },
+                    httpsAgent: this.agent,
                     timeout: 30000
                 }
             );
-
             return data;
         } catch (error) {
             throw new Error(error.response?.data?.data || error.message);
@@ -74,7 +80,7 @@ class ChatGPT4O {
 }
 
 export default async function handler(req, res) {
-    // --- توحيد استقبال البيانات ---
+    // --- منطق استخراج البيانات (الموحد) ---
     let body = {};
     try {
         if (req.body) {
@@ -83,7 +89,7 @@ export default async function handler(req, res) {
     } catch (e) { body = {}; }
 
     let queryParams = {};
-    if (req.query) {
+    if (req.query && Object.keys(req.query).length > 0) {
         queryParams = req.query;
     } else if (req.url) {
         try {
@@ -109,10 +115,7 @@ export default async function handler(req, res) {
             Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
             return res.status(statusCode).send(bodyString);
         }
-        return new Response(bodyString, {
-            status: statusCode,
-            headers: commonHeaders
-        });
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
     };
 
     if (req.method === 'OPTIONS') return sendResponse(200, { message: "ok" });
