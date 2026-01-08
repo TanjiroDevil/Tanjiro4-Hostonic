@@ -3,17 +3,6 @@
   command = "npm run build"
   publish = "dist"
 
-# تحديد مكان الـ APIs (Functions)
-[functions]
-  directory = "api"
-  node_bundle = "esbuild"
-
-# توجيه روابط الـ API لتعمل مثل Vercel
-[[redirects]]
-  from = "/api/*"
-  to = "/.netlify/functions/:splat"
-  status = 200
-
 # توجيه باقي الروابط لـ React Router (لحل مشكلة 404 عند عمل Refresh)
 [[redirects]]
   from = "/*"
