@@ -30,7 +30,7 @@ class LyricsScraper {
             const response = await axios.get(this.baseUrl, {
                 params: { q: query },
                 headers: this.headers,
-                timeout: 8000 
+                timeout: 20000 
             });
 
             const results = response.data;
