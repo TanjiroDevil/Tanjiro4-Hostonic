@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-// 1. Scraper Logic Class (يبقى كما هو بدون تغيير)
+// 1. Scraper Logic Class (بدون تغيير)
 class LyricsScraper {
     constructor() {
         this.baseUrl = 'https://lrclib.net/api/search';
@@ -32,24 +32,16 @@ class LyricsScraper {
                 headers: this.headers,
                 timeout: 20000 
             });
-
             const results = response.data;
-            if (!results || !Array.isArray(results) || results.length === 0) {
-                throw new Error(`No lyrics found for: ${query}`);
-            }
-
+            if (!results || !Array.isArray(results) || results.length === 0) throw new Error(`No lyrics found`);
             const song = results[0];
             const rawLyrics = song.plainLyrics || song.syncedLyrics || song.lyrics || null;
             const cleaned = this.cleanLyrics(rawLyrics);
-
-            if (!cleaned) throw new Error("Lyrics content is empty or unavailable.");
-
+            if (!cleaned) throw new Error("Lyrics unavailable.");
             return {
                 status: true,
                 title: song.trackName,
                 artist: song.artistName,
-                album: song.albumName,
-                duration: song.duration,
                 lyrics: cleaned,
                 thumbnail: song.albumArtUrl || null
             };
@@ -63,12 +55,15 @@ class LyricsScraper {
 export default async function handler(req, res) {
     const scraper = new LyricsScraper();
     
-    // توحيد استقبال البيانات (Netlify قد يرسل الجسم كـ String)
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const inputs = { ...req.query, ...body };
-    const searchQuery = inputs.q || inputs.query;
+    // استخراج الاستعلام (Query) بطريقة تدعم req.url (Netlify V2) أو req.query (Vercel)
+    let searchQuery;
+    if (req.query) {
+        searchQuery = req.query.q || req.query.query;
+    } else if (req.url) {
+        const url = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+        searchQuery = url.searchParams.get('q') || url.searchParams.get('query');
+    }
 
-    // تعريف الترويسات (Headers) المشتركة
     const commonHeaders = {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -76,47 +71,34 @@ export default async function handler(req, res) {
         'Content-Type': 'application/json'
     };
 
-    // وظيفة مساعدة لإرسال الاستجابة بناءً على المنصة
+    // دالة الاستجابة الموحدة
     const sendResponse = (statusCode, payload) => {
         const bodyString = JSON.stringify(payload, null, 4);
-        
-        // التحقق: هل نحن في بيئة Vercel/Express؟
-        if (res && typeof res.status === 'function') {
-            Object.entries(commonHeaders).forEach(([key, value]) => res.setHeader(key, value));
+
+        // إذا كنا في Vercel/Node.js التقليدي
+        if (res && typeof res.status === 'function' && typeof res.setHeader === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
             return res.status(statusCode).send(bodyString);
         }
 
-        // نحن في بيئة Netlify/Lambda
-        return {
-            statusCode: statusCode,
-            headers: commonHeaders,
-            body: bodyString
-        };
+        // إذا كنا في Netlify Functions V2 (توقع كائن Response)
+        return new Response(bodyString, {
+            status: statusCode,
+            headers: commonHeaders
+        });
     };
 
     if (!searchQuery) {
         return sendResponse(200, {
             status: "active",
-            engine: "Tanjiro-Engine",
-            usage: {
-                endpoint: "/api/search/lyrics",
-                parameters: ["q", "query"],
-                example: "/api/search/lyrics?q=Perfect Ed Sheeran"
-            }
+            usage: { example: "/api/search/lyrics?q=Perfect" }
         });
     }
 
     try {
         const data = await scraper.fetchLyrics(searchQuery);
-        return sendResponse(200, {
-            creator: "Tanjiro",
-            results: data
-        });
+        return sendResponse(200, { creator: "Tanjiro", results: data });
     } catch (error) {
-        return sendResponse(500, {
-            status: false,
-            error: "Scraper Error",
-            message: error.message
-        });
+        return sendResponse(500, { status: false, message: error.message });
     }
 }
