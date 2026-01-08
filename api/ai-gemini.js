@@ -16,6 +16,7 @@ class GeminiAPI {
           responseType: "arraybuffer",
           timeout: 10000 
       });
+      // استخدام Buffer.from متوافق مع معظم بيئات Node.js
       return {
         inline_data: {
           mime_type: response.headers["content-type"] || "image/jpeg",
@@ -41,35 +42,87 @@ class GeminiAPI {
     }
 
     parts.push({ text: prompt });
-
     const body = { contents: [{ parts }] };
 
-    const response = await axios.post(this.baseUrl, body, { headers: this.headers });
-    return response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    try {
+      const response = await axios.post(this.baseUrl, body, { 
+        headers: this.headers,
+        timeout: 30000 
+      });
+      return response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    } catch (error) {
+      throw new Error(error.message);
+    }
   }
 }
 
 export default async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Content-Type', 'application/json');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
+    // 1. استخراج البيانات بطريقة مرنة (Vercel vs Netlify)
+    let body = {};
+    try {
+        if (req.body) {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        }
+    } catch (e) { body = {}; }
 
-    if (req.method === 'OPTIONS') return res.status(200).end();
+    let prompt, imageUrl;
+    
+    if (req.query && (req.query.prompt || req.query.imageUrl)) {
+        prompt = req.query.prompt;
+        imageUrl = req.query.imageUrl;
+    } else {
+        try {
+            const fullUrl = req.url.startsWith('http') ? req.url : `http://localhost${req.url}`;
+            const urlObj = new URL(fullUrl);
+            prompt = urlObj.searchParams.get('prompt');
+            imageUrl = urlObj.searchParams.get('imageUrl');
+        } catch (e) {
+            prompt = null;
+            imageUrl = null;
+        }
+    }
 
-    const prompt = req.query.prompt || (req.body && req.body.prompt);
-    let imageUrl = req.query.imageUrl || (req.body && req.body.imageUrl);
+    // الأولوية للـ body إذا وجد (لطلبات POST)
+    prompt = prompt || body.prompt;
+    imageUrl = imageUrl || body.imageUrl;
+
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Powered-By': 'Tanjiro-Engine'
+    };
+
+    // دالة الاستجابة الموحدة
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+
+        return new Response(bodyString, {
+            status: statusCode,
+            headers: commonHeaders
+        });
+    };
+
+    // معالجة OPTIONS لطلبات CORS
+    if (req.method === 'OPTIONS') {
+        return sendResponse(200, { message: "ok" });
+    }
 
     if (!prompt) {
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             api: "Gemini AI Chat",
             status: "Online 🙂✨",
             dev: "Tanjiro ✨",
             usage: {
-                example: "https://tanjirodev.online/api/ai/gemini?prompt=مرحبا",
+                example: "?prompt=مرحبا",
                 query: ["prompt", "imageUrl"]
             }
-        }, null, 4));
+        });
     }
 
     try {
@@ -82,17 +135,17 @@ export default async function handler(req, res) {
 
         if (!output) throw new Error("لم يتم الحصول على استجابة من Gemini");
 
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: "success",
             response: output,
             dev: "Tanjiro ✨"
-        }, null, 4));
+        });
 
     } catch (error) {
         const isImageError = imageUrl ? " (قد يكون السبب عدم دعم الصور في البروكسي)" : "";
-        return res.status(error.response?.status || 500).send(JSON.stringify({
+        return sendResponse(500, {
             status: "error",
             message: error.message + isImageError
-        }, null, 4));
+        });
     }
 }
