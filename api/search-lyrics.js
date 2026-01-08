@@ -1,15 +1,12 @@
 import axios from 'axios';
 
-// 1. Scraper Logic Class (بدون تغيير)
 class LyricsScraper {
     constructor() {
         this.baseUrl = 'https://lrclib.net/api/search';
         this.headers = {
-            'x-user-agent': 'LRCLIB Web Client (https://github.com/tranxuanthang/lrclib)',
-            'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
-            'accept': 'application/json',
-            'lrclib-client': 'LRCLIB Web Client',
-            'Sec-Fetch-Site': 'same-origin',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'application/json',
+            'lrclib-client': 'LRCLIB-Web-Client'
         };
     }
 
@@ -30,14 +27,22 @@ class LyricsScraper {
             const response = await axios.get(this.baseUrl, {
                 params: { q: query },
                 headers: this.headers,
-                timeout: 20000 
+                timeout: 15000,
+                // هذا السطر مهم جداً لـ Netlify لتجنب مشاكل الـ SSL/TLS في بعض الأحيان
+                httpsAgent: new (await import('https')).Agent({ rejectUnauthorized: false })
             });
+
             const results = response.data;
-            if (!results || !Array.isArray(results) || results.length === 0) throw new Error(`No lyrics found`);
+            if (!results || !Array.isArray(results) || results.length === 0) {
+                throw new Error(`Lyrics not found`);
+            }
+
             const song = results[0];
             const rawLyrics = song.plainLyrics || song.syncedLyrics || song.lyrics || null;
             const cleaned = this.cleanLyrics(rawLyrics);
-            if (!cleaned) throw new Error("Lyrics unavailable.");
+
+            if (!cleaned) throw new Error("Lyrics content is empty.");
+
             return {
                 status: true,
                 title: song.trackName,
@@ -46,42 +51,46 @@ class LyricsScraper {
                 thumbnail: song.albumArtUrl || null
             };
         } catch (error) {
-            throw new Error(error.message);
+            // تحسين رسالة الخطأ لتكون أوضح
+            throw new Error(error.response?.data?.message || error.message);
         }
     }
 }
 
-// 2. Universal API Handler
 export default async function handler(req, res) {
     const scraper = new LyricsScraper();
     
-    // استخراج الاستعلام (Query) بطريقة تدعم req.url (Netlify V2) أو req.query (Vercel)
-    let searchQuery;
-    if (req.query) {
-        searchQuery = req.query.q || req.query.query;
-    } else if (req.url) {
-        const url = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
-        searchQuery = url.searchParams.get('q') || url.searchParams.get('query');
+    // طريقة احترافية لاستخراج الـ Query تدعم النظامين
+    let searchQuery = null;
+    try {
+        if (req.query && (req.query.q || req.query.query)) {
+            searchQuery = req.query.q || req.query.query;
+        } else {
+            const fullUrl = req.url.startsWith('http') ? req.url : `http://localhost${req.url}`;
+            const urlObj = new URL(fullUrl);
+            searchQuery = urlObj.searchParams.get('q') || urlObj.searchParams.get('query');
+        }
+    } catch (e) {
+        searchQuery = null;
     }
 
     const commonHeaders = {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'X-Powered-By': 'Tanjiro-Engine',
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Powered-By': 'Tanjiro-Engine'
     };
 
-    // دالة الاستجابة الموحدة
     const sendResponse = (statusCode, payload) => {
         const bodyString = JSON.stringify(payload, null, 4);
 
-        // إذا كنا في Vercel/Node.js التقليدي
-        if (res && typeof res.status === 'function' && typeof res.setHeader === 'function') {
+        // بيئة Vercel / Node traditional
+        if (res && typeof res.status === 'function') {
             Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
             return res.status(statusCode).send(bodyString);
         }
 
-        // إذا كنا في Netlify Functions V2 (توقع كائن Response)
+        // بيئة Netlify Modern (Response Object)
         return new Response(bodyString, {
             status: statusCode,
             headers: commonHeaders
@@ -91,7 +100,8 @@ export default async function handler(req, res) {
     if (!searchQuery) {
         return sendResponse(200, {
             status: "active",
-            usage: { example: "/api/search/lyrics?q=Perfect" }
+            creator: "Tanjiro",
+            example: "/api/search/lyrics?q=Perfect"
         });
     }
 
@@ -99,6 +109,10 @@ export default async function handler(req, res) {
         const data = await scraper.fetchLyrics(searchQuery);
         return sendResponse(200, { creator: "Tanjiro", results: data });
     } catch (error) {
-        return sendResponse(500, { status: false, message: error.message });
+        return sendResponse(500, { 
+            status: false, 
+            error: "Scraper Error",
+            message: error.message 
+        });
     }
 }
