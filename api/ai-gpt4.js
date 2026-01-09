@@ -4,7 +4,6 @@ import FormData from "form-data";
 
 class ChatGPT4O {
     constructor() {
-        // نستخدم نفس الهيدرز التي كانت في كودك الأصلي حرفياً
         this.getHeaders = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, seperti Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
@@ -62,7 +61,7 @@ class ChatGPT4O {
                 formData,
                 {
                     headers: {
-                        ...formData.getHeaders(), // هذا السطر حيوي جداً لعمل FormData
+                        ...formData.getHeaders(),
                         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, seperti Gecko) Chrome/120.0.0.0 Safari/537.36",
                         "Accept": "application/json, text/javascript, */*; q=0.01",
                         "Accept-Encoding": "gzip, deflate, br",
@@ -83,37 +82,70 @@ class ChatGPT4O {
 }
 
 export default async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
-    res.setHeader('Content-Type', 'application/json');
+    // --- بداية قسم التوافقية (لا يغير في منطق السكراب) ---
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
+    }
 
-    const bot = new ChatGPT4O();
-    const inputs = { ...req.query, ...req.body };
+    let body = {};
+    if (req.body) {
+        try {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
+
+    const inputs = { ...queryParams, ...body };
     const prompt = inputs.q || inputs.prompt || inputs.text;
 
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
+    };
+
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        // لـ Vercel
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        // لـ Netlify
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+    };
+    // --- نهاية قسم التوافقية ---
+
+    const bot = new ChatGPT4O();
+
     if (!prompt) {
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: "active",
             API: "GPT-4o API Chat",
             Dev: "TanjiroDev ✨🖤",
             usage: { endpoint: "/api/ai/chatgpt", parameters: ["q", "prompt"] }
-        }, null, 4));
+        });
     }
 
     try {
         const response = await bot.chat(prompt);
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: true,
             creator: "TanjiroDev ✨🖤",
             results: response
-        }, null, 4));
+        });
     } catch (error) {
-        return res.status(500).send(JSON.stringify({
+        return sendResponse(500, {
             status: false,
             creator: "TanjiroDev ✨🖤",
             error: "GPT_ERROR",
             message: error.message
-        }, null, 4));
+        });
     }
 }
