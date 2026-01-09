@@ -1,6 +1,6 @@
 import axios from "axios";
 
-// 1. Logic Class
+// 1. Logic Class (بدون تغيير في المنطق الأصلي)
 class SaanviAI {
     constructor() {
         this.url = "https://ai.riple.org/";
@@ -20,7 +20,7 @@ class SaanviAI {
             const response = await axios.post(this.url, payload, {
                 headers: this.headers,
                 responseType: "stream",
-                timeout: 30000 // مهلة كافية لمعالجة الـ Stream
+                timeout: 30000 
             });
 
             return new Promise((resolve, reject) => {
@@ -47,7 +47,7 @@ class SaanviAI {
                                 const content = parsedData?.choices?.[0]?.delta?.content;
                                 if (content) fullResponse += content;
                             } catch (err) {
-                                // تجاهل أخطاء الـ JSON البسيطة أثناء الدفق
+                                // تجاهل أخطاء الـ JSON البسيطة
                             }
                         }
                     }
@@ -73,21 +73,50 @@ class SaanviAI {
     }
 }
 
-// 2. API Handler
+// 2. API Handler (المحول المتوافق)
 export default async function handler(req, res) {
-    // ترويسات الاستجابة
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
-    res.setHeader('Content-Type', 'application/json');
+    // --- قسم معالجة التوافقية ---
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
+    }
 
-    const ai = new SaanviAI();
-    const inputs = { ...req.query, ...req.body };
+    let body = {};
+    if (req.body) {
+        try {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
+
+    const inputs = { ...queryParams, ...body };
     const text = inputs.q || inputs.text || inputs.prompt;
 
-    // واجهة المعلومات
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
+    };
+
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+    };
+    // --- نهاية قسم التوافقية ---
+
+    const ai = new SaanviAI();
+
     if (!text) {
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: "active",
             Dev: "TanjiroDev ✨🖤",
             engine: "Saanvi-AI API For News",
@@ -96,26 +125,24 @@ export default async function handler(req, res) {
                 parameters: ["q", "text"],
                 example: "/api/ai/saanvi?q=من أنت؟"
             }
-        }, null, 4));
+        });
     }
 
     try {
         const result = await ai.chat(text);
-        
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: true,
             creator: "TanjiroDev ✨🖤",
             results: {
                 answer: result
             }
-        }, null, 4));
-
+        });
     } catch (error) {
-        return res.status(500).send(JSON.stringify({
+        return sendResponse(500, {
             status: false,
             creator: "TanjiroDev ✨🖤",
             error: "SAANVI_ERROR",
             message: error.message
-        }, null, 4));
+        });
     }
 }
