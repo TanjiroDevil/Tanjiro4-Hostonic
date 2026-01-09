@@ -1,7 +1,7 @@
 import axios from "axios";
 import qs from "qs";
 
-// دالة فك التشفير المحسنة
+// دالة فك التشفير المحسنة (تبقى كما هي لضمان عمل السكراب)
 function decodeSnapsave(data) {
     try {
         const parts = data.split('}(')[1].split('))')[0].split(',');
@@ -62,13 +62,10 @@ class SnapsaveAPI {
             if (!decodedHtml) throw new Error("فشل فك تشفير البيانات");
 
             const videoLinks = [];
-            // Regex مطور لاستخراج الروابط والجودات بدقة
             const linkRegex = /href=\\?"(https?:\/\/[^\\"\s]+)\\?"/g;
             const qualityRegex = />(\d{3,4}p\s*(?:\(HD\))?|Render|تحميل)<\/a>/g;
             
-            // استخراج كافة الروابط
             let links = [...decodedHtml.matchAll(linkRegex)].map(m => m[1].replace(/\\/g, ''));
-            // استخراج كافة النصوص المرافقة (الجودات)
             let qualities = [...decodedHtml.matchAll(qualityRegex)].map(m => m[1]);
 
             links.forEach((link, index) => {
@@ -80,7 +77,6 @@ class SnapsaveAPI {
                 }
             });
 
-            // إزالة الروابط المكررة
             const uniqueResults = videoLinks.filter((v, i, a) => a.findIndex(t => t.url === v.url) === i);
 
             return {
@@ -94,20 +90,57 @@ class SnapsaveAPI {
 }
 
 export default async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Content-Type', 'application/json');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
+    // --- منطق التوافقية الشامل ---
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
+    }
 
-    const videoUrl = req.query.url || (req.body && req.body.url);
+    let body = {};
+    if (req.body) {
+        try {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
+
+    const videoUrl = queryParams.url || body.url;
+
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
+    };
+
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+    };
+    // --- نهاية منطق التوافقية ---
+
     if (!videoUrl) {
-        return res.status(200).send(JSON.stringify({ title: "Snaptube Video Downloader", status: "Online ✅", usage: "?url=LINK", Developer: "Tanjiro ✨" }, null, 4));
+        return sendResponse(200, { 
+            title: "Snaptube Video Downloader", 
+            status: "Online ✅", 
+            usage: "?url=LINK", 
+            Developer: "Tanjiro ✨" 
+        });
     }
 
     try {
         const snapsave = new SnapsaveAPI();
         const result = await snapsave.download(videoUrl);
-        return res.status(200).send(JSON.stringify({ status: "success", ...result, dev: "Tanjiro ✨" }, null, 4));
+        return sendResponse(200, { status: "success", ...result, dev: "Tanjiro ✨" });
     } catch (error) {
-        return res.status(400).send(JSON.stringify({ status: "error", message: error.message }, null, 4));
+        return sendResponse(400, { status: "error", message: error.message });
     }
 }
