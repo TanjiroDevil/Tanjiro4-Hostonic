@@ -1,6 +1,6 @@
 import axios from "axios";
 
-// 1. Logic Class
+// 1. Logic Class (يبقى كما هو بدون تغيير في المنطق)
 class DoppleScraper {
     constructor() {
         this.url = "https://beta.dopple.ai/api/messages/send";
@@ -13,7 +13,6 @@ class DoppleScraper {
 
     async chat(prompt) {
         try {
-            // توجيه الموديل للرد بالعربية
             const arabicPrompt = `Answer in Arabic: ${prompt}`;
 
             const response = await axios.post(this.url, {
@@ -35,9 +34,6 @@ class DoppleScraper {
             }
 
             let result = response.data.response;
-
-            // تنظيف الرد من أي تعابير بين أقواس مثل (tersenyum lembut)
-            // هذا التعبير النمطي يحذف الأقواس وما بداخلها تماماً
             result = result.replace(/\(.*?\)/g, '').trim();
 
             return result;
@@ -48,19 +44,59 @@ class DoppleScraper {
     }
 }
 
-// 2. API Handler
+// 2. API Handler (المحول المتوافق مع المنصتين)
 export default async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
-    res.setHeader('Content-Type', 'application/json');
+    // --- قسم معالجة المدخلات والترويسات (التوافقية) ---
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            // استخراج المعاملات من الرابط يدوياً لضمان عملها في Netlify
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
+    }
 
-    const scraper = new DoppleScraper();
-    const inputs = { ...req.query, ...req.body };
+    let body = {};
+    if (req.body) {
+        try {
+            // Netlify قد يرسل الـ body كنص، لذا نقوم بتحويله
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
+
+    const inputs = { ...queryParams, ...body };
     const prompt = inputs.q || inputs.prompt || inputs.text;
 
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
+    };
+
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        
+        // التحقق مما إذا كان البيئة تدعم نظام Express/Vercel
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        
+        // نظام Netlify Modern
+        return new Response(bodyString, { 
+            status: statusCode, 
+            headers: commonHeaders 
+        });
+    };
+    // --- نهاية قسم التوافقية ---
+
+    const scraper = new DoppleScraper();
+
     if (!prompt) {
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: "active",
             creator: "TanjiroDev ✨🖤",
             engine: "DoppleAI API Chat By Tanjiro",
@@ -69,26 +105,26 @@ export default async function handler(req, res) {
                 parameters: ["q", "prompt"],
                 example: "/api/ai/dopple?q=كيف حالك؟"
             }
-        }, null, 4));
+        });
     }
 
     try {
         const result = await scraper.chat(prompt);
         
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: true,
             creator: "TanjiroDev ✨🖤",
             results: {
                 answer: result
             }
-        }, null, 4));
+        });
 
     } catch (error) {
-        return res.status(500).send(JSON.stringify({
+        return sendResponse(500, {
             status: false,
             creator: "TanjiroDev ✨🖤",
             error: "DOPPLE_ERROR",
             message: error.message
-        }, null, 4));
+        });
     }
 }
