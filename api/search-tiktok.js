@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-// 1. Logic Class
+// 1. Logic Class (يبقى كما هو لضمان استقرار السكراب)
 class TikTokSearcher {
     constructor() {
         this.apiUrl = "https://tikwm.com/api/feed/search";
@@ -32,7 +32,6 @@ class TikTokSearcher {
                 throw new Error("لم يتم العثور على فيديوهات لهذا البحث.");
             }
 
-            // معالجة البيانات وتصفيتها
             return videos.map((v) => ({
                 title: v.title,
                 thumbnail: v.cover,
@@ -62,23 +61,50 @@ class TikTokSearcher {
     }
 }
 
-// 2. API Handler
+// 2. API Handler (المحول المتوافق مع المنصتين)
 export default async function handler(req, res) {
-    // إعداد الترويسات
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
-    res.setHeader('Content-Type', 'application/json');
+    // --- قسم معالجة التوافقية (التلقائي) ---
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
+    }
 
-    const searcher = new TikTokSearcher();
-    
-    // قبول q أو query
-    const inputs = { ...req.query, ...req.body };
+    let body = {};
+    if (req.body) {
+        try {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
+
+    const inputs = { ...queryParams, ...body };
     const query = inputs.q || inputs.query;
 
-    // واجهة المعلومات
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
+    };
+
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+    };
+    // --- نهاية قسم التوافقية ---
+
+    const searcher = new TikTokSearcher();
+
     if (!query) {
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: "active",
             creator: "TanjiroDev ✨🖤",
             engine: "TikTok-Search (Tanjiro-Engine)",
@@ -87,24 +113,22 @@ export default async function handler(req, res) {
                 parameters: ["q", "query"],
                 example: "/api/search/tiktok?q=funny cats"
             }
-        }, null, 4));
+        });
     }
 
     try {
         const results = await searcher.search(query);
-        
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: true,
             creator: "TanjiroDev ✨🖤",
             results: results
-        }, null, 4));
-
+        });
     } catch (error) {
-        return res.status(500).send(JSON.stringify({
+        return sendResponse(500, {
             status: false,
             creator: "TanjiroDev ✨🖤",
             error: "SEARCH_ERROR",
             message: error.message
-        }, null, 4));
+        });
     }
 }
