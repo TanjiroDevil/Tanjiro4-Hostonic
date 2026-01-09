@@ -1,6 +1,6 @@
 import axios from "axios";
 
-// 1. Logic Class
+// 1. Logic Class (يبقى كما هو بدون تغيير في المنطق)
 class OpenAI {
     constructor() {
         this.endpoint = "https://yw85opafq6.execute-api.us-east-1.amazonaws.com/default/boss_mode_15aug";
@@ -31,23 +31,52 @@ class OpenAI {
     }
 }
 
-// 2. API Handler
+// 2. API Handler (المحول المتوافق مع المنصتين)
 export default async function handler(req, res) {
-    // إعداد الترويسات
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
-    res.setHeader('Content-Type', 'application/json');
+    // --- قسم معالجة المدخلات والترويسات (التوافقية) ---
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
+    }
 
-    const ai = new OpenAI();
-    
-    // دعم q و prompt و text
-    const inputs = { ...req.query, ...req.body };
+    let body = {};
+    if (req.body) {
+        try {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
+
+    const inputs = { ...queryParams, ...body };
     const query = inputs.q || inputs.prompt || inputs.text;
 
-    // واجهة المعلومات
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
+    };
+
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        // التحقق من البيئة (Vercel)
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        // التحقق من البيئة (Netlify)
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+    };
+    // --- نهاية قسم التوافقية ---
+
+    const ai = new OpenAI();
+
     if (!query) {
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: "active",
             info: "OpenAi API By TanjiroDev ✨🖤",
             engine: "Tanjiro-Engine (AI)",
@@ -56,26 +85,26 @@ export default async function handler(req, res) {
                 parameters: ["q", "prompt"],
                 example: "/api/ai/openai?q=مرحباً"
             }
-        }, null, 4));
+        });
     }
 
     try {
         const result = await ai.chat(query);
         
-        return res.status(200).send(JSON.stringify({
+        return sendResponse(200, {
             status: true,
             creator: "TanjiroDev ✨🖤",
             results: {
                 answer: result
             }
-        }, null, 4));
+        });
 
     } catch (error) {
-        return res.status(500).send(JSON.stringify({
+        return sendResponse(500, {
             status: false,
             creator: "TanjiroDev ✨🖤",
             error: "AI_ERROR",
             message: error.message
-        }, null, 4));
+        });
     }
 }
