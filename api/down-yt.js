@@ -2,12 +2,13 @@ import axios from 'axios';
 
 /**
  * Scraper Logic Class
- * تنظيم الكود داخل Class لضمان النظافة والقابلية للتطوير
  */
 class VidssaveScraper {
     constructor() {
         this.apiUrl = 'https://api.vidssave.com/api/contentsite_api/media/parse';
+        // تحديث الـ Headers لتكون مطابقة تماماً لـ request1.txt
         this.headers = {
+            'Host': 'api.vidssave.com',
             'sec-ch-ua-platform': '"Android"',
             'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.192 Mobile Safari/537.36',
             'sec-ch-ua': '"Android WebView";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
@@ -20,17 +21,14 @@ class VidssaveScraper {
             'Sec-Fetch-Mode': 'cors',
             'Sec-Fetch-Dest': 'empty',
             'Referer': 'https://vidssave.com/',
+            'Accept-Encoding': 'gzip, deflate, br, zstd',
             'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
         };
     }
 
-    /**
-     * تنفيذ عملية السكراب لجلب بيانات الفيديو
-     * @param {string} videoUrl - رابط الفيديو المستهدف
-     */
     async fetchMedia(videoUrl) {
         try {
-            // البيانات المطلوبة بناءً على تحليل request1.txt
+            // استخدام URLSearchParams لضمان تنسيق x-www-form-urlencoded بشكل صحيح
             const params = new URLSearchParams();
             params.append('auth', '20250901majwlqo');
             params.append('domain', 'api-ak.vidssave.com');
@@ -39,18 +37,19 @@ class VidssaveScraper {
 
             const response = await axios.post(this.apiUrl, params.toString(), {
                 headers: this.headers,
-                timeout: 15000 // مهلة 15 ثانية لتجنب التعليق
+                timeout: 20000
             });
 
-            if (response.data && response.data.code === 0) {
+            // التحقق من الاستجابة بناءً على هيكلية الموقع
+            if (response.data && (response.data.code === 0 || response.data.status === 'success')) {
                 return {
                     success: true,
-                    data: response.data.data
+                    data: response.data.data || response.data
                 };
             } else {
                 return {
                     success: false,
-                    message: response.data?.msg || 'Failed to parse video information.'
+                    message: response.data?.msg || response.data?.message || 'parse error'
                 };
             }
         } catch (error) {
@@ -60,58 +59,75 @@ class VidssaveScraper {
             };
         }
     }
-
-    /**
-     * تحويل الملف إلى Base64 إذا لزم الأمر (كما هو مطلوب في المعايير)
-     * ملاحظة: في سياق Vercel، يفضل إرجاع الروابط المباشرة، 
-     * ولكن هذا التابع جاهز إذا طلب المستخدم معالجة صور معينة.
-     */
-    async toBase64(url) {
-        try {
-            const response = await axios.get(url, { responseType: 'arraybuffer' });
-            const buffer = Buffer.from(response.data, 'binary');
-            return `data:${response.headers['content-type']};base64,${buffer.toString('base64')}`;
-        } catch (e) {
-            return null;
-        }
-    }
 }
 
 /**
- * Vercel / Netlify Serverless Function Handler
+ * Universal Handler for Vercel and Netlify
  */
 export default async function handler(req, res) {
-    // إعداد ترويسات CORS و X-Powered-By
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
-    res.setHeader('Content-Type', 'application/json');
+    // تحديد نوع البيئة (Netlify تستخدم event و context، Vercel تستخدم req و res التقليدية)
+    const isNetlify = !res || typeof res.setHeader !== 'function';
 
-    // معالجة طلبات OPTIONS (Preflight)
-    if (req.method === 'OPTIONS') {
-        return res.status(200).end();
+    // استخراج البيانات (Query & Body) بطريقة متوافقة
+    let query = {};
+    let body = {};
+
+    if (isNetlify) {
+        // في Netlify، الـ req هو كائن الـ event
+        query = req.queryStringParameters || {};
+        try {
+            body = req.body ? JSON.parse(req.body) : {};
+        } catch (e) {
+            // إذا كان الـ body ليس JSON (مثل form-data)
+            const params = new URLSearchParams(req.body);
+            body = Object.fromEntries(params.entries());
+        }
+    } else {
+        query = req.query || {};
+        body = req.body || {};
     }
 
-    // قبول البيانات من query أو body
-    const { url } = { ...req.query, ...req.body };
+    const { url } = { ...query, ...body };
 
-    // إذا لم يتم توفير رابط، إظهار صفحة المعلومات
+    // إعداد الردود
+    const headers = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json'
+    };
+
+    // معالجة OPTIONS
+    if (req.method === 'OPTIONS') {
+        if (isNetlify) return { statusCode: 200, headers, body: '' };
+        res.writeHead(200, headers);
+        return res.end();
+    }
+
+    // دالة مساعدة لإرسال الرد
+    const sendResponse = (status, data) => {
+        const jsonBody = JSON.stringify(data, null, 4);
+        if (isNetlify) {
+            return { statusCode: status, headers, body: jsonBody };
+        } else {
+            res.writeHead(status, headers);
+            return res.end(jsonBody);
+        }
+    };
+
+    // صفحة المعلومات
     if (!url) {
-        const info = {
+        return sendResponse(200, {
             status: "online",
             engine: "Tanjiro-Engine",
             usage: {
                 endpoint: "/api/down-yt",
                 methods: ["GET", "POST"],
-                params: {
-                    url: "YouTube Video URL (required)"
-                },
+                params: { url: "YouTube Video URL" },
                 example: "/api/down-yt?url=https://youtu.be/1LSKA6wWHIg"
-            },
-            author: "Manus AI"
-        };
-        return res.status(200).send(JSON.stringify(info, null, 4));
+            }
+        });
     }
 
     try {
@@ -119,26 +135,23 @@ export default async function handler(req, res) {
         const result = await scraper.fetchMedia(url);
 
         if (result.success) {
-            // رد JSON مرتب كما هو مطلوب
-            return res.status(200).send(JSON.stringify({
+            return sendResponse(200, {
                 success: true,
                 engine: "Tanjiro-Engine",
                 timestamp: Date.now(),
                 results: result.data
-            }, null, 4));
+            });
         } else {
-            return res.status(400).send(JSON.stringify({
+            return sendResponse(400, {
                 success: false,
                 error: result.message
-            }, null, 4));
+            });
         }
-
     } catch (error) {
-        // نظام معالجة أخطاء ذكي يمنع الـ Crash
-        return res.status(500).send(JSON.stringify({
+        return sendResponse(500, {
             success: false,
             error: "Internal Server Error",
             message: error.message
-        }, null, 4));
+        });
     }
 }
