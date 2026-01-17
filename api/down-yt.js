@@ -1,10 +1,9 @@
-import axios from "axios";
-import qs from "qs";
+import fetch from "node-fetch";
 
 class VidssaveAPI {
   constructor() {
     this.apiUrl = "https://api.vidssave.com/api/contentsite_api/media/parse";
-    // الهيدرز مأخوذة حرفياً من الـ cURL الذي أرسلته
+    // استخدام نفس ترتيب الهيدرز الخاص بالـ cURL بدقة
     this.headers = {
       'Host': 'api.vidssave.com',
       'Connection': 'keep-alive',
@@ -26,26 +25,27 @@ class VidssaveAPI {
 
   async parse(videoUrl) {
     try {
-      // بناء الجسم (Body) بنفس ترتيب الـ cURL
-      const body = {
-        auth: '20250901majwlqo',
-        domain: 'api-ak.vidssave.com',
-        origin: 'source',
-        link: videoUrl // Axios مع qs سيتكفل بعمل Encoding للرابط تلقائياً
-      };
+      // بناء الجسم كـ String خام تماماً كما في --data في cURL
+      // الرابط يوضع كما هو بدون encode إضافي يدوي
+      const body = `auth=20250901majwlqo&domain=api-ak.vidssave.com&origin=source&link=${videoUrl}`;
 
-      const response = await axios({
+      const response = await fetch(this.apiUrl, {
         method: 'POST',
-        url: this.apiUrl,
         headers: this.headers,
-        data: qs.stringify(body), // تحويل البيانات إلى x-www-form-urlencoded
-        timeout: 20000
+        body: body
       });
 
-      // التحقق من كود النجاح في JSON الرد
-      if (response.data && response.data.code === 0) {
-        const media = response.data.data;
-        
+      const resText = await response.text();
+      let resJson;
+      
+      try {
+        resJson = JSON.parse(resText);
+      } catch (e) {
+        throw new Error("السيرفر أرجع رد غير صالح (ليس JSON)");
+      }
+
+      if (resJson && resJson.code === 0) {
+        const media = resJson.data;
         return {
             title: media.title,
             thumbnail: media.thumbnail,
@@ -64,32 +64,25 @@ class VidssaveAPI {
             }))
         };
       } else {
-        throw new Error(response.data?.message || "فشل السيرفر في معالجة الرابط");
+        throw new Error(resJson.message || "السيرفر رفض معالجة الرابط");
       }
     } catch (error) {
-        // إذا كان الخطأ قادم من السيرفر (مثل 403 أو 400)
-        const errorMsg = error.response?.data?.message || error.message;
-        throw new Error(errorMsg);
+        throw new Error(error.message);
     }
   }
 }
 
 export default async function handler(req, res) {
-    // إعدادات الهيدرز لـ Tanjiro Engine
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
-
-    if (req.method === 'OPTIONS') return res.status(200).end();
 
     const url = req.query.url || (req.body && req.body.url);
 
     if (!url) {
         return res.status(200).json({
-            api: "YouTube Downloader v2",
+            api: "YouTube Downloader (cURL Match Mode)",
             status: "Online 🙂✨",
-            usage: "?url=LINK",
             dev: "Tanjiro ✨"
         });
     }
