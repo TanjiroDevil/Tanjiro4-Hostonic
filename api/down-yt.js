@@ -1,110 +1,113 @@
 import axios from 'axios';
 
 /**
- * Tanjiro-Engine: YouTube Scraper Logic (Updated)
- * Optimized for Vercel & Netlify Serverless Functions
+ * Tanjiro-Engine: YouTube Scraper Logic (Professional Version)
+ * Strictly following the provided Request/Response data for Zeemo.to
  */
 class YouTubeScraper {
     constructor() {
-        this.baseUrl = 'https://zeemo.to/api/convert';
-        // Updated headers to be more realistic and include session simulation
-        this.headers = {
+        this.convertUrl = 'https://zeemo.to/api/convert';
+        
+        // Headers extracted exactly from request3.txt
+        this.commonHeaders = {
             'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.192 Mobile Safari/537.36',
             'Accept': 'application/json, text/plain, */*',
+            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
+            'Accept-Encoding': 'gzip, deflate, br, zstd',
             'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            'X-XSRF-TOKEN': 'eyJpdiI6IktwanBUcGs1N21RTytORHprYnlNamc9PSIsInZhbHVlIjoiRWJJU2lmcnlYV3RZTGVpbzR0SnVWOWZkc1NvVkxnQnQ3MDNpTExpYSszYjlnV09SWC90SW5ab1lwTUhlVlRZSEdvbGlOZ2lVUERFOHIyRVdYQU5CbGg5a2tVMkV0NUUzbDFvSlk3Umxrb0NmU09RZ1VyMXlvTEx2anZ4QnkxUjQiLCJtYWMiOiI2YjBlMDU2OTEyMDkxOTQyNjQ3NjMyNWRmMzg1NTYyMzIzMjdjOWFlZjk0YzcyMDkzM2M1NzVjMjhmMDJjMWQ3IiwidGFnIjoiIn0=',
             'X-Requested-With': 'mark.via.gp',
             'Origin': 'https://zeemo.to',
+            'Sec-Fetch-Site': 'same-origin',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty',
             'Referer': 'https://zeemo.to/ar/',
-            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
+            'Cookie': 'XSRF-TOKEN=eyJpdiI6IktwanBUcGs1N21RTytORHprYnlNamc9PSIsInZhbHVlIjoiRWJJU2lmcnlYV3RZTGVpbzR0SnVWOWZkc1NvVkxnQnQ3MDNpTExpYSszYjlnV09SWC90SW5ab1lwTUhlVlRZSEdvbGlOZ2lVUERFOHIyRVdYQU5CbGg5a2tVMkV0NUUzbDFvSlk3Umxrb0NmU09RZ1VyMXlvTEx2anZ4QnkxUjQiLCJtYWMiOiI2YjBlMDU2OTEyMDkxOTQyNjQ3NjMyNWRmMzg1NTYyMzIzMjdjOWFlZjk0YzcyMDkzM2M1NzVjMjhmMDJjMWQ3IiwidGFnIjoiIn0%3D; zeemo_to_session=eyJpdiI6IkxBSGpYRjh5LzdPYnprdmFNRjFybnc9PSIsInZhbHVlIjoiNlNQQlRvTFdpVXEzcW9XcHVVZUh3NkdjZDF4YnJGbjA2dkpmd1hCSnl1b21veFZnTXYzU3lERDIrOUF4SjlNZUV6NUlOSHBsRklCR2VLSW4wd2R6SmlQR043REg0U1NKai9uYlRqRWxXUGJhTjlUWWxmVEgvdWF2bDRSVTVHYVoiLCJtYWMiOiJhYWNkN2MwOWY1MWI4NjlmYmMyYzA5MzQwYjNkYWQ4NWUwYzFiMDliZTM4MWY3MjlhNjI4YjEzODE5ZGRjZjYxIiwidGFnIjoiIn0%3D'
         };
     }
 
     /**
-     * Fetch video metadata and available qualities
+     * Fetch metadata using the exact payload structure from request3.txt
      */
-    async getMetadata(url) {
+    async fetchFromZeemo(youtubeUrl) {
         try {
-            const timestamp = Date.now();
-            
-            // Note: Zeemo often requires a valid session or CSRF. 
-            // We will try to send the request with the parameters found in your request3.
-            const payload = new URLSearchParams({
-                sf_url: url,
-                ts: timestamp,
-                _ts: timestamp - 5000,
-                _tsc: 0,
-                _s: '4eed1f4be9b9e3c3e16c1c464b4ca9c68075cf2fc008fe1dcf54b48fc843427a' 
+            // Payload parameters exactly as provided in request3.txt
+            const params = new URLSearchParams({
+                sf_url: youtubeUrl,
+                ts: '1768667300634',
+                _ts: '1768469103614',
+                _tsc: '0',
+                _s: '4eed1f4be9b9e3c3e16c1c464b4ca9c68075cf2fc008fe1dcf54b48fc843427a'
             });
 
-            const response = await axios.post(this.baseUrl, payload.toString(), { 
-                headers: this.headers,
-                timeout: 15000 // 15 seconds timeout
+            const response = await axios.post(this.convertUrl, params.toString(), {
+                headers: this.commonHeaders,
+                timeout: 20000
             });
-            
-            // Check if response is valid JSON and has success status
-            if (!response.data || (response.data.status !== 'success' && !response.data.url)) {
-                const msg = response.data?.message || 'Target site returned an invalid response';
-                throw new Error(msg);
+
+            if (!response.data || response.data.status !== 'success') {
+                throw new Error(response.data?.message || 'Zeemo conversion failed');
             }
 
-            return {
-                title: response.data.meta?.title || 'YouTube Video',
-                thumbnail: response.data.meta?.thumbnail || '',
-                duration: response.data.meta?.duration || '',
-                source: url,
-                formats: {
-                    video: (response.data.url || []).filter(f => f.type === 'video' || f.ext === 'mp4'),
-                    audio: (response.data.url || []).filter(f => f.type === 'audio' || f.ext === 'mp3' || f.ext === 'm4a')
-                }
-            };
+            return response.data;
         } catch (error) {
-            if (error.response) {
-                throw new Error(`Zeemo API Error: ${error.response.status} - ${JSON.stringify(error.response.data)}`);
-            }
-            throw new Error(`Metadata Fetch Failed: ${error.message}`);
+            throw new Error(`Zeemo Error: ${error.message}`);
         }
     }
 
-    async getDownloadLink(url, quality, type) {
-        const metadata = await this.getMetadata(url);
-        let selectedFormat;
+    /**
+     * Logic to handle metadata request
+     */
+    async getMetadata(url) {
+        const data = await this.fetchFromZeemo(url);
+        return {
+            title: data.meta?.title || 'Unknown',
+            thumbnail: data.meta?.thumbnail || '',
+            duration: data.meta?.duration || '',
+            formats: {
+                video: (data.url || []).filter(f => f.type === 'video' || f.ext === 'mp4'),
+                audio: (data.url || []).filter(f => f.type === 'audio' || f.ext === 'mp3' || f.ext === 'm4a')
+            }
+        };
+    }
+
+    /**
+     * Logic to handle download link request
+     */
+    async getDownload(url, quality, type) {
+        const data = await this.fetchFromZeemo(url);
+        let selected;
 
         if (type === 'audio') {
-            selectedFormat = metadata.formats.audio[0];
+            selected = (data.url || []).find(f => f.type === 'audio' || f.ext === 'mp3');
         } else {
-            // Try to find exact quality, otherwise take the best available
-            selectedFormat = metadata.formats.video.find(f => f.quality.includes(quality)) || metadata.formats.video[0];
+            selected = (data.url || []).find(f => f.quality === quality) || (data.url || []).find(f => f.type === 'video');
         }
 
-        if (!selectedFormat || !selectedFormat.url) {
-            throw new Error('Requested quality or type not found in the available formats');
-        }
+        if (!selected) throw new Error('Requested format not found');
 
         return {
-            title: metadata.title,
-            thumbnail: metadata.thumbnail,
-            downloadUrl: selectedFormat.url,
-            quality: selectedFormat.quality || selectedFormat.subname,
-            size: selectedFormat.size || 'Unknown',
-            ext: selectedFormat.ext
+            title: data.meta?.title,
+            downloadUrl: selected.url,
+            quality: selected.quality || selected.subname,
+            size: selected.size,
+            ext: selected.ext
         };
     }
 }
 
 /**
- * Main API Handler
+ * Vercel/Netlify Handler
  */
 export default async function handler(req, res) {
-    // Set Headers for JSON and CORS
+    // Professional Headers
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
 
-    if (req.method === 'OPTIONS') {
-        return res.status(200).end();
-    }
+    if (req.method === 'OPTIONS') return res.status(200).end();
 
     const inputs = { ...req.query, ...req.body };
     const { url, quality, type } = inputs;
@@ -115,34 +118,27 @@ export default async function handler(req, res) {
             return res.status(200).end(JSON.stringify({
                 status: true,
                 engine: "Tanjiro-Engine",
-                message: "YouTube Downloader API is Active",
+                info: "YouTube Downloader API",
                 usage: {
-                    metadata: "?url=[YOUTUBE_URL]",
-                    download: "?url=[YOUTUBE_URL]&quality=[720|480]&type=[video|audio]"
+                    info: "?url=[LINK]",
+                    download: "?url=[LINK]&quality=[720]&type=[video|audio]"
                 }
             }, null, 4));
         }
 
         if (quality || type) {
-            const result = await scraper.getDownloadLink(url, quality, type);
-            return res.status(200).end(JSON.stringify({
-                status: true,
-                data: result
-            }, null, 4));
+            const result = await scraper.getDownload(url, quality, type);
+            return res.status(200).end(JSON.stringify({ status: true, data: result }, null, 4));
         } else {
             const metadata = await scraper.getMetadata(url);
-            return res.status(200).end(JSON.stringify({
-                status: true,
-                data: metadata
-            }, null, 4));
+            return res.status(200).end(JSON.stringify({ status: true, data: metadata }, null, 4));
         }
 
     } catch (error) {
         return res.status(500).end(JSON.stringify({
             status: false,
             error: "Scraper Failure",
-            message: error.message,
-            hint: "The target site might have updated its security or the URL is invalid."
+            message: error.message
         }, null, 4));
     }
 }
