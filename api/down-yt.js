@@ -4,38 +4,45 @@ import qs from "qs";
 class VidssaveAPI {
   constructor() {
     this.apiUrl = "https://api.vidssave.com/api/contentsite_api/media/parse";
+    // الهيدرز مأخوذة حرفياً من الـ cURL الذي أرسلته
     this.headers = {
-      "Host": "api.vidssave.com",
-      "Connection": "keep-alive",
-      "Accept": "*/*",
-      "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": "Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.192 Mobile Safari/537.36",
-      "X-Requested-With": "mark.via.gp",
-      "Origin": "https://vidssave.com",
-      "Referer": "https://vidssave.com/",
-      "Accept-Language": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7"
+      'Host': 'api.vidssave.com',
+      'Connection': 'keep-alive',
+      'sec-ch-ua-platform': '"Android"',
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.192 Mobile Safari/537.36',
+      'sec-ch-ua': '"Android WebView";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'sec-ch-ua-mobile': '?1',
+      'Accept': '*/*',
+      'Origin': 'https://vidssave.com',
+      'X-Requested-With': 'mark.via.gp',
+      'Sec-Fetch-Site': 'same-site',
+      'Sec-Fetch-Mode': 'cors',
+      'Sec-Fetch-Dest': 'empty',
+      'Referer': 'https://vidssave.com/',
+      'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
     };
   }
 
   async parse(videoUrl) {
     try {
-      // بناء البيانات تماماً كما ظهرت في السكراب الخاص بك
+      // بناء الجسم (Body) بنفس ترتيب الـ cURL
       const body = {
-        auth: '20250901majwlqo', // التوكن من ملفك
+        auth: '20250901majwlqo',
         domain: 'api-ak.vidssave.com',
         origin: 'source',
-        link: videoUrl.trim()
+        link: videoUrl // Axios مع qs سيتكفل بعمل Encoding للرابط تلقائياً
       };
 
       const response = await axios({
         method: 'POST',
         url: this.apiUrl,
-        data: qs.stringify(body),
         headers: this.headers,
+        data: qs.stringify(body), // تحويل البيانات إلى x-www-form-urlencoded
         timeout: 20000
       });
 
-      // التحقق من الاستجابة بناءً على هيكلة الموقع
+      // التحقق من كود النجاح في JSON الرد
       if (response.data && response.data.code === 0) {
         const media = response.data.data;
         
@@ -57,17 +64,18 @@ class VidssaveAPI {
             }))
         };
       } else {
-        throw new Error(response.data?.message || "السيرفر رفض الطلب");
+        throw new Error(response.data?.message || "فشل السيرفر في معالجة الرابط");
       }
     } catch (error) {
-        // طباعة الخطأ لمعرفة السبب الحقيقي في حال الفشل
-        console.error("Vidssave Error:", error.response?.data || error.message);
-        throw new Error(error.response?.data?.message || "فشل المحرك في استخراج الروابط");
+        // إذا كان الخطأ قادم من السيرفر (مثل 403 أو 400)
+        const errorMsg = error.response?.data?.message || error.message;
+        throw new Error(errorMsg);
     }
   }
 }
 
 export default async function handler(req, res) {
+    // إعدادات الهيدرز لـ Tanjiro Engine
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Content-Type', 'application/json');
@@ -79,8 +87,8 @@ export default async function handler(req, res) {
 
     if (!url) {
         return res.status(200).json({
-            status: "Online",
-            message: "YouTube Downloader API",
+            api: "YouTube Downloader v2",
+            status: "Online 🙂✨",
             usage: "?url=LINK",
             dev: "Tanjiro ✨"
         });
