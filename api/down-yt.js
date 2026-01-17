@@ -1,91 +1,166 @@
-export default async function handler(req, res) {
-    // إعداد الهيدرز لضمان عدم حدوث مشاكل في الـ CORS أو التنسيق
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Content-Type', 'application/json');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
+import axios from 'axios';
 
-    // التعامل مع طلبات Preflight
-    if (req.method === 'OPTIONS') return res.status(200).end();
-
-    const url = req.query.url || (req.body && req.body.url);
-
-    if (!url) {
-        return res.status(200).json({
-            api: "YouTube Downloader (Vercel Optimized)",
-            status: "Online 🙂✨",
-            usage: "?url=LINK",
-            dev: "Tanjiro ✨"
-        });
-    }
-
+class Scraper {
+  async getVideoData(link) {
     try {
-        const apiUrl = "https://api.vidssave.com/api/contentsite_api/media/parse";
-        
-        // بناء الـ Body بصيغة raw string مطابقة للـ cURL تماماً
-        const body = `auth=20250901majwlqo&domain=api-ak.vidssave.com&origin=source&link=${encodeURIComponent(url)}`;
-
-        // استخدام fetch المدمجة في Node.js (لا يحتاج import)
-        const response = await fetch(apiUrl, {
-            method: 'POST',
-            headers: {
-                'Host': 'api.vidssave.com',
-                'Connection': 'keep-alive',
-                'sec-ch-ua-platform': '"Android"',
-                'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.192 Mobile Safari/537.36',
-                'sec-ch-ua': '"Android WebView";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'sec-ch-ua-mobile': '?1',
-                'Accept': '*/*',
-                'Origin': 'https://vidssave.com',
-                'X-Requested-With': 'mark.via.gp',
-                'Sec-Fetch-Site': 'same-site',
-                'Sec-Fetch-Mode': 'cors',
-                'Sec-Fetch-Dest': 'empty',
-                'Referer': 'https://vidssave.com/',
-                'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
-            },
-            body: body
-        });
-
-        const resJson = await response.json();
-
-        if (resJson && resJson.code === 0) {
-            const media = resJson.data;
-            
-            // تنظيم البيانات في التنسيق الذي تريده
-            const formattedData = {
-                status: "success",
-                title: media.title,
-                thumbnail: media.thumbnail,
-                duration: media.duration,
-                video: media.media_list.filter(m => m.type === "video").map(v => ({
-                    quality: v.quality,
-                    size: v.size_formatted,
-                    url: v.url,
-                    ext: v.format
-                })),
-                audio: media.media_list.filter(m => m.type === "audio").map(a => ({
-                    quality: a.quality,
-                    size: a.size_formatted,
-                    url: a.url,
-                    ext: a.format
-                })),
-                dev: "Tanjiro ✨"
-            };
-
-            return res.status(200).send(JSON.stringify(formattedData, null, 4));
-        } else {
-            return res.status(400).json({
-                status: "error",
-                message: resJson.message || "السيرفر لم يرجع نتائج"
-            });
+      const response = await axios.post(
+        'https://api.vidssave.com/api/contentsite_api/media/parse',
+        new URLSearchParams({
+          auth: '20250901majwlqo',
+          domain: 'api-ak.vidssave.com',
+          origin: 'source',
+          link: link,
+        }),
+        {
+          headers: {
+            Host: 'api.vidssave.com',
+            Connection: 'keep-alive',
+            'Content-Length': '103',
+            'sec-ch-ua-platform': '"Android"',
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.192 Mobile Safari/537.36',
+            'sec-ch-ua': '"Android WebView";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'sec-ch-ua-mobile': '?1',
+            Accept: '*/*',
+            Origin: 'https://vidssave.com',
+            'X-Requested-With': 'mark.via.gp',
+            'Sec-Fetch-Site': 'same-site',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty',
+            Referer: 'https://vidssave.com/',
+            'Accept-Encoding': 'gzip, deflate, br, zstd',
+            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
+          },
         }
-
+      );
+      return response.data;
     } catch (error) {
-        return res.status(500).json({
-            status: "error",
-            message: "Internal Server Error: " + error.message
-        });
+      throw new Error(`Failed to fetch video data: ${error.message}`);
     }
+  }
+
+  async downloadFile(url) {
+    try {
+      const response = await axios.get(url, {
+        responseType: 'arraybuffer',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.192 Mobile Safari/537.36',
+          'X-Requested-With': 'mark.via.gp',
+          'Sec-Fetch-Site': 'same-site',
+          'Sec-Fetch-Mode': 'navigate',
+          'Sec-Fetch-User': '?1',
+          'Sec-Fetch-Dest': 'document',
+          'sec-ch-ua': '"Android WebView";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
+          'sec-ch-ua-mobile': '?1',
+          'sec-ch-ua-platform': '"Android"',
+          'Accept-Encoding': 'gzip, deflate, br, zstd',
+          'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
+          Cookie: '_clck=1qadxw7%5E2%5Eg2s%5E0%5E2207; _clsk=hhjrxz%5E1768654894357%5E4%5E0%5Ek.clarity.ms%2Fcollect',
+        },
+      });
+      return Buffer.from(response.data).toString('base64');
+    } catch (error) {
+      throw new Error(`Failed to download file: ${error.message}`);
+    }
+  }
+}
+
+export default async function handler(req, res) {
+  // ترويسات CORS كاملة
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Content-Length, Authorization, version');
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('X-Powered-By', 'Tanjiro-Engine');
+
+  // معالجة طلب OPTIONS
+  if (req.method === 'OPTIONS') {
+    res.status(200).end();
+    return;
+  }
+
+  // الحصول على الرابط من req.query أو req.body
+  const link = req.query.link || req.body?.link;
+
+  // إذا لا يوجد رابط، أظهر صفحة معلومات
+  if (!link) {
+    res.status(200).send(
+      JSON.stringify(
+        {
+          api: 'YouTube Downloader API',
+          version: '1.0',
+          description: 'Provide a YouTube link via query param or body to download video as Base64.',
+          usage: {
+            query: '/api/down-yt?link=https://youtu.be/...',
+            body: 'POST /api/down-yt with { "link": "https://youtu.be/..." }',
+          },
+          author: 'Tanjiro-Engine',
+        },
+        null,
+        4
+      )
+    );
+    return;
+  }
+
+  try {
+    const scraper = new Scraper();
+
+    // جلب بيانات الفيديو
+    const data = await scraper.getVideoData(link);
+    if (data.status !== 1) {
+      throw new Error('Invalid video link or API response');
+    }
+
+    // اختيار أعلى جودة فيديو متاحة (أولوية لـ 720P، ثم 480P، إلخ)
+    const preferredQualities = ['720P', '480P', '360P', '240P', '144P'];
+    let resource = null;
+    for (const quality of preferredQualities) {
+      resource = data.data.resources.find((r) => r.quality === quality && r.type === 'video');
+      if (resource) break;
+    }
+    if (!resource) {
+      throw new Error('No suitable video resource found');
+    }
+
+    // الحصول على رابط التحميل
+    let downloadUrl = resource.download_url;
+    if (!downloadUrl) {
+      // إذا لم يكن download_url موجوداً، فك resource_content كـ Base64 (افتراضياً هو الرابط المشفر)
+      downloadUrl = Buffer.from(resource.resource_content, 'base64').toString();
+    }
+
+    // تحميل الملف وتحويله إلى Base64
+    const base64File = await scraper.downloadFile(downloadUrl);
+
+    // رد JSON مرتب مع Base64
+    res.status(200).send(
+      JSON.stringify(
+        {
+          success: true,
+          title: data.data.title,
+          thumbnail: data.data.thumbnail,
+          duration: data.data.duration,
+          quality: resource.quality,
+          format: resource.format,
+          size: resource.size,
+          file: base64File, // الملف كـ Base64 لتجنب مشاكل Vercel
+        },
+        null,
+        4
+      )
+    );
+  } catch (error) {
+    // معالجة أخطاء ذكية
+    res.status(500).send(
+      JSON.stringify(
+        {
+          success: false,
+          error: error.message,
+        },
+        null,
+        4
+      )
+    );
+  }
 }
