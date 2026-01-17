@@ -30,12 +30,18 @@ class Scraper {
             Referer: 'https://vidssave.com/',
             'Accept-Encoding': 'gzip, deflate, br, zstd',
             'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
+            // إضافة headers إضافية لمحاكاة الطلب بشكل أفضل
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
           },
-          timeout: 10000,  // إضافة timeout لتجنب التأخير
+          timeout: 10000,  // timeout لتجنب التأخير
+          // إذا كان لديك proxy، أضفه هنا (مثال: proxy: 'http://your-proxy-url:port')
+          // proxy: 'http://your-proxy-url:port',  // uncomment إذا لزم
         }
       );
       return response.data;
     } catch (error) {
+      console.error('Error in getVideoData:', error.response?.data || error.message);  // طباعة تفصيلية
       throw new Error(`Failed to fetch video data: ${error.message}`);
     }
   }
@@ -57,11 +63,16 @@ class Scraper {
           'Accept-Encoding': 'gzip, deflate, br, zstd',
           'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
           Cookie: '_clck=1qadxw7%5E2%5Eg2s%5E0%5E2207; _clsk=hhjrxz%5E1768654894357%5E4%5E0%5Ek.clarity.ms%2Fcollect',
+          // إضافة headers إضافية
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache',
         },
         timeout: 30000,  // timeout أطول للتحميل
+        // proxy: 'http://your-proxy-url:port',  // uncomment إذا لزم
       });
       return Buffer.from(response.data).toString('base64');
     } catch (error) {
+      console.error('Error in downloadFile:', error.response?.status || error.message);  // طباعة تفصيلية
       throw new Error(`Failed to download file: ${error.message}`);
     }
   }
@@ -74,7 +85,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Content-Length, Authorization, version');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('X-Powered-By', 'Tanjiro-Engine');
-  res.setHeader('Content-Type', 'application/json');  // إضافة هذه الترويسة لحل مشكلة JSON
+  res.setHeader('Content-Type', 'application/json');  // لحل مشكلة JSON
 
   // معالجة طلب OPTIONS
   if (req.method === 'OPTIONS') {
@@ -112,8 +123,7 @@ export default async function handler(req, res) {
     // جلب بيانات الفيديو
     const data = await scraper.getVideoData(link);
     if (!data || data.status !== 1) {
-      // طباعة الرد الفعلي للتحقق (يمكن إزالتها لاحقاً)
-      console.log('API Response:', JSON.stringify(data, null, 2));
+      console.log('Full API Response:', JSON.stringify(data, null, 2));  // طباعة الرد الكامل للتحقق
       throw new Error(`Invalid video link or API response. Status: ${data?.status || 'unknown'}`);
     }
 
@@ -135,10 +145,17 @@ export default async function handler(req, res) {
       downloadUrl = Buffer.from(resource.resource_content, 'base64').toString();
     }
 
-    // تحميل الملف وتحويله إلى Base64
-    const base64File = await scraper.downloadFile(downloadUrl);
+    // محاولة تحميل الملف وتحويله إلى Base64
+    let base64File = null;
+    let downloadError = null;
+    try {
+      base64File = await scraper.downloadFile(downloadUrl);
+    } catch (error) {
+      downloadError = error.message;
+      console.warn('Download failed, returning URL instead:', downloadUrl);
+    }
 
-    // رد JSON مرتب مع Base64
+    // رد JSON مرتب
     res.status(200).send(
       JSON.stringify(
         {
@@ -149,7 +166,9 @@ export default async function handler(req, res) {
           quality: resource.quality,
           format: resource.format,
           size: resource.size,
-          file: base64File,  // الملف كـ Base64 لتجنب مشاكل Vercel
+          file: base64File || null,  // Base64 إذا نجح، null إذا فشل
+          download_url: downloadUrl,  // الـ URL المباشر دائماً
+          note: downloadError ? `Download failed: ${downloadError}. Use download_url to download manually.` : null,
         },
         null,
         4
