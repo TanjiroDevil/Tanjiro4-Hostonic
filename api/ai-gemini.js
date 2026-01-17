@@ -14,7 +14,7 @@ class GeminiAPI {
     try {
       const response = await axios.get(imageUrl.trim(), { 
           responseType: "arraybuffer",
-          timeout: 10000 
+          timeout: 25000 
       });
       // استخدام Buffer.from متوافق مع معظم بيئات Node.js
       return {
