@@ -6,7 +6,7 @@ class Scraper {
       const response = await axios.post(
         'https://api.vidssave.com/api/contentsite_api/media/parse',
         new URLSearchParams({
-          auth: '20250901majwlqo',
+          auth: '20250901majwlqo',  // قد يحتاج تحديث إذا تغير
           domain: 'api-ak.vidssave.com',
           origin: 'source',
           link: link,
@@ -31,6 +31,7 @@ class Scraper {
             'Accept-Encoding': 'gzip, deflate, br, zstd',
             'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
           },
+          timeout: 10000,  // إضافة timeout لتجنب التأخير
         }
       );
       return response.data;
@@ -57,6 +58,7 @@ class Scraper {
           'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
           Cookie: '_clck=1qadxw7%5E2%5Eg2s%5E0%5E2207; _clsk=hhjrxz%5E1768654894357%5E4%5E0%5Ek.clarity.ms%2Fcollect',
         },
+        timeout: 30000,  // timeout أطول للتحميل
       });
       return Buffer.from(response.data).toString('base64');
     } catch (error) {
@@ -72,6 +74,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Content-Length, Authorization, version');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('X-Powered-By', 'Tanjiro-Engine');
+  res.setHeader('Content-Type', 'application/json');  // إضافة هذه الترويسة لحل مشكلة JSON
 
   // معالجة طلب OPTIONS
   if (req.method === 'OPTIONS') {
@@ -108,8 +111,10 @@ export default async function handler(req, res) {
 
     // جلب بيانات الفيديو
     const data = await scraper.getVideoData(link);
-    if (data.status !== 1) {
-      throw new Error('Invalid video link or API response');
+    if (!data || data.status !== 1) {
+      // طباعة الرد الفعلي للتحقق (يمكن إزالتها لاحقاً)
+      console.log('API Response:', JSON.stringify(data, null, 2));
+      throw new Error(`Invalid video link or API response. Status: ${data?.status || 'unknown'}`);
     }
 
     // اختيار أعلى جودة فيديو متاحة (أولوية لـ 720P، ثم 480P، إلخ)
@@ -144,7 +149,7 @@ export default async function handler(req, res) {
           quality: resource.quality,
           format: resource.format,
           size: resource.size,
-          file: base64File, // الملف كـ Base64 لتجنب مشاكل Vercel
+          file: base64File,  // الملف كـ Base64 لتجنب مشاكل Vercel
         },
         null,
         4
