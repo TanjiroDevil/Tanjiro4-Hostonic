@@ -1,10 +1,13 @@
+// api/video-info.js (أو اسم الملف في Vercel)
+const axios = require('axios'); // تأكد من أن axios مثبت في package.json
+
 class YTInfoScraper {
     constructor() {
         this.base = "https://downr.org";
         this.endpoint = this.base + "/.netlify/functions/video-info";
-        this.timeout = 25000;
+        this.timeout = 10000; // تقليل المهلة لتناسب حد Vercel (10 ثوانٍ)
 
-        // 🌐 Headers محدثة لمحاكاة Chrome 120 (لجعل الطلب يبدو أكثر طبيعية)
+        // 🌐 Headers محدثة لمحاكاة Chrome 120
         this.pageHeaders = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
@@ -32,17 +35,17 @@ class YTInfoScraper {
             "Sec-Fetch-Site": "same-origin",
             "Sec-Fetch-Mode": "cors",
             "Sec-Fetch-Dest": "empty",
-            "X-Requested-With": "XMLHttpRequest",  // تغيير ليكون أكثر شيوعًا
+            "X-Requested-With": "XMLHttpRequest",
             "Origin": this.base,
             "Referer": this.base + "/"
         };
     }
 
-    async getSessionCookie() {
-        // إضافة تأخير قصير لمحاكاة زيارة بشرية وتجنب الحظر
-        await new Promise(r => setTimeout(r, 1000));
-
+    async getSessionCookie(retryCount = 0) {
         try {
+            console.log("جاري الحصول على الكوكي..."); // Logging للتتبع
+            await new Promise(r => setTimeout(r, 500)); // تأخير قصير
+
             const res = await axios.get(this.base, {
                 timeout: this.timeout,
                 headers: this.pageHeaders,
@@ -55,42 +58,71 @@ class YTInfoScraper {
                 throw new Error("Session cookie not received");
             }
 
+            console.log("تم الحصول على الكوكي بنجاح");
             return cookies.map(c => c.split(";")[0]).join("; ");
         } catch (error) {
-            console.error("فشل في الحصول على الكوكي، جرب مرة أخرى:", error.message);
-            throw error;  // يمكنك إضافة إعادة محاولة هنا إذا أردت
+            console.error("خطأ في getSessionCookie:", error.message);
+            if (retryCount < 2) { // إعادة محاولة حتى 2 مرات
+                console.log("إعادة محاولة...");
+                await new Promise(r => setTimeout(r, 1000));
+                return this.getSessionCookie(retryCount + 1);
+            }
+            throw error;
         }
     }
 
     async fetchInfo(videoUrl, retry = false) {
-        const cookie = await this.getSessionCookie();
+        try {
+            console.log("جاري استخراج معلومات الفيديو لـ:", videoUrl);
+            const cookie = await this.getSessionCookie();
 
-        const res = await axios.post(
-            this.endpoint,
-            { url: videoUrl },
-            {
-                timeout: this.timeout,
-                headers: {
-                    ...this.apiHeaders,
-                    Cookie: cookie
-                },
-                decompress: true,
-                maxContentLength: Infinity,
-                maxBodyLength: Infinity
+            const res = await axios.post(
+                this.endpoint,
+                { url: videoUrl },
+                {
+                    timeout: this.timeout,
+                    headers: {
+                        ...this.apiHeaders,
+                        Cookie: cookie
+                    },
+                    decompress: true,
+                    maxContentLength: Infinity,
+                    maxBodyLength: Infinity
+                }
+            );
+
+            if (res.data?.status === "user_retry_required" && !retry) {
+                console.log("إعادة محاولة مطلوبة...");
+                await new Promise(r => setTimeout(r, 300));
+                return this.fetchInfo(videoUrl, true);
             }
-        );
 
-        if (res.data?.status === "user_retry_required" && !retry) {
-            await new Promise(r => setTimeout(r, 300));
-            return this.fetchInfo(videoUrl, true);
+            console.log("تم استخراج المعلومات بنجاح");
+            return res.data;
+        } catch (error) {
+            console.error("خطأ في fetchInfo:", error.message);
+            throw error;
         }
-
-        return res.data;
     }
 }
 
-// مثال على الاستخدام (يمكنك نسخه إلى ملف منفصل)
-const scraper = new YTInfoScraper();
-scraper.fetchInfo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
-    .then(data => console.log(data))
-    .catch(err => console.error(err));
+// دالة Vercel الرئيسية (export default)
+export default async function handler(req, res) {
+    if (req.method !== 'POST') {
+        return res.status(405).json({ error: 'Method not allowed' });
+    }
+
+    const { url } = req.body;
+    if (!url) {
+        return res.status(400).json({ error: 'Video URL is required' });
+    }
+
+    try {
+        const scraper = new YTInfoScraper();
+        const data = await scraper.fetchInfo(url);
+        res.status(200).json(data);
+    } catch (error) {
+        console.error("خطأ في الدالة:", error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+}
