@@ -1,128 +1,107 @@
-// api/video-info.js (أو اسم الملف في Vercel)
-const axios = require('axios'); // تأكد من أن axios مثبت في package.json
+// api/ytmp4.js
+import axios from 'axios';
 
-class YTInfoScraper {
+class VideoScraper {
     constructor() {
-        this.base = "https://downr.org";
-        this.endpoint = this.base + "/.netlify/functions/video-info";
-        this.timeout = 10000; // تقليل المهلة لتناسب حد Vercel (10 ثوانٍ)
-
-        // 🌐 Headers محدثة لمحاكاة Chrome 120
-        this.pageHeaders = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Accept-Encoding": "gzip, deflate, br",
-            "Connection": "keep-alive",
-            "Upgrade-Insecure-Requests": "1",
-            "Sec-Fetch-Dest": "document",
-            "Sec-Fetch-Mode": "navigate",
-            "Sec-Fetch-Site": "none",
-            "Sec-Fetch-User": "?1",
-            "Cache-Control": "max-age=0"
-        };
-
-        // 🔁 Headers محدثة للـ XHR
-        this.apiHeaders = {
-            "User-Agent": this.pageHeaders["User-Agent"],
-            "Accept": "application/json, text/plain, */*",
-            "Accept-Language": this.pageHeaders["Accept-Language"],
-            "Accept-Encoding": "gzip, deflate, br",
-            "Content-Type": "application/json",
-            "sec-ch-ua": `"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"`,
-            "sec-ch-ua-mobile": "?0",
-            "sec-ch-ua-platform": `"Windows"`,
-            "Sec-Fetch-Site": "same-origin",
-            "Sec-Fetch-Mode": "cors",
-            "Sec-Fetch-Dest": "empty",
-            "X-Requested-With": "XMLHttpRequest",
-            "Origin": this.base,
-            "Referer": this.base + "/"
-        };
+        this.apiUrl = 'https://api.vidssave.com/api/contentsite_api/media/parse';
+        this.auth = '20250901majwlqo'; // قد يحتاج تحديث دوري بناءً على الموقع
+        this.domain = 'api-ak.vidssave.com';
+        this.origin = 'source';
     }
 
-    async getSessionCookie(retryCount = 0) {
+    async scrape(videoUrl) {
         try {
-            console.log("جاري الحصول على الكوكي..."); // Logging للتتبع
-            await new Promise(r => setTimeout(r, 500)); // تأخير قصير
+            const payload = {
+                auth: this.auth,
+                domain: this.domain,
+                origin: this.origin,
+                link: encodeURIComponent(videoUrl)
+            };
 
-            const res = await axios.get(this.base, {
-                timeout: this.timeout,
-                headers: this.pageHeaders,
-                decompress: true,
-                maxContentLength: Infinity
-            });
+            const headers = {
+                'Host': 'api.vidssave.com',
+                'Connection': 'keep-alive',
+                'Content-Length': '103', // قد يتغير حسب البيانات
+                'sec-ch-ua-platform': '"Android"',
+                'User-Agent': 'Mozilla/5.0 (Linux; Android 12; V2029 Build/SP1A.210812.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.192 Mobile Safari/537.36',
+                'sec-ch-ua': '"Android WebView";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'sec-ch-ua-mobile': '?1',
+                'Accept': '*/*',
+                'Origin': 'https://vidssave.com',
+                'X-Requested-With': 'mark.via.gp',
+                'Sec-Fetch-Site': 'same-site',
+                'Sec-Fetch-Mode': 'cors',
+                'Sec-Fetch-Dest': 'empty',
+                'Referer': 'https://vidssave.com/',
+                'Accept-Encoding': 'gzip, deflate, br, zstd',
+                'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
+            };
 
-            const cookies = res.headers["set-cookie"];
-            if (!cookies || cookies.length === 0) {
-                throw new Error("Session cookie not received");
+            const response = await axios.post(this.apiUrl, payload, { headers });
+
+            // افتراض أن الرد JSON يحتوي على 'download_url' أو مشابه (بناءً على التحليل، قد يكون 'url' أو 'link')
+            // إذا كان الرد مختلف، قم بتعديل هنا بناءً على الرد الفعلي من الموقع
+            if (response.data && response.data.download_url) {
+                return response.data.download_url;
+            } else {
+                throw new Error('Download URL not found in response');
             }
-
-            console.log("تم الحصول على الكوكي بنجاح");
-            return cookies.map(c => c.split(";")[0]).join("; ");
         } catch (error) {
-            console.error("خطأ في getSessionCookie:", error.message);
-            if (retryCount < 2) { // إعادة محاولة حتى 2 مرات
-                console.log("إعادة محاولة...");
-                await new Promise(r => setTimeout(r, 1000));
-                return this.getSessionCookie(retryCount + 1);
-            }
-            throw error;
-        }
-    }
-
-    async fetchInfo(videoUrl, retry = false) {
-        try {
-            console.log("جاري استخراج معلومات الفيديو لـ:", videoUrl);
-            const cookie = await this.getSessionCookie();
-
-            const res = await axios.post(
-                this.endpoint,
-                { url: videoUrl },
-                {
-                    timeout: this.timeout,
-                    headers: {
-                        ...this.apiHeaders,
-                        Cookie: cookie
-                    },
-                    decompress: true,
-                    maxContentLength: Infinity,
-                    maxBodyLength: Infinity
-                }
-            );
-
-            if (res.data?.status === "user_retry_required" && !retry) {
-                console.log("إعادة محاولة مطلوبة...");
-                await new Promise(r => setTimeout(r, 300));
-                return this.fetchInfo(videoUrl, true);
-            }
-
-            console.log("تم استخراج المعلومات بنجاح");
-            return res.data;
-        } catch (error) {
-            console.error("خطأ في fetchInfo:", error.message);
-            throw error;
+            throw new Error(`Scraping failed: ${error.message}`);
         }
     }
 }
 
-// دالة Vercel الرئيسية (export default)
-export default async function handler(req, res) {
-    if (req.method !== 'POST') {
-        return res.status(405).json({ error: 'Method not allowed' });
+export default async (req, res) => {
+    // ترويسات CORS كاملة
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
+
+    // معالجة OPTIONS للـ preflight
+    if (req.method === 'OPTIONS') {
+        res.status(200).end();
+        return;
     }
 
-    const { url } = req.body;
+    // استخراج المدخلات من query أو body
+    const { url } = { ...req.query, ...req.body };
+
+    // إذا لم يكن هناك url، أظهر صفحة معلومات
     if (!url) {
-        return res.status(400).json({ error: 'Video URL is required' });
+        res.status(200).json({
+            status: 'success',
+            message: 'API for downloading YouTube videos via vidssave.com',
+            usage: 'Send POST or GET with url parameter containing YouTube link',
+            example: '/api/ytmp4?url=https://youtu.be/1LSKA6wWHIg',
+            note: 'This API scrapes vidssave.com to get download links. Ensure the URL is valid.'
+        });
+        return;
     }
+
+    // إنشاء instance من الclass
+    const scraper = new VideoScraper();
 
     try {
-        const scraper = new YTInfoScraper();
-        const data = await scraper.fetchInfo(url);
-        res.status(200).json(data);
+        // سكراب الرابط
+        const downloadLink = await scraper.scrape(url);
+
+        // رد JSON مرتب
+        res.status(200).json({
+            status: 'success',
+            download_link: downloadLink,
+            original_url: url,
+            note: 'This link may expire; download promptly.'
+        });
     } catch (error) {
-        console.error("خطأ في الدالة:", error.message);
-        res.status(500).json({ success: false, error: error.message });
+        // معالجة أخطاء ذكية
+        res.status(500).json({
+            status: 'error',
+            message: 'Failed to scrape video download link',
+            error: error.message,
+            suggestion: 'Check if the YouTube URL is valid or try again later.'
+        });
     }
-}
+};
