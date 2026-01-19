@@ -1,106 +1,86 @@
 // api/yt.js
 import axios from 'axios';
 
-/**
- * Scraper Logic Class - Tanjiro Engine
- * يقوم بمعالجة الطلبات لموقع Vidssave بناءً على ترويسات الصور المرفقة
- */
 class VidssaveScraper {
     static TARGET_URL = 'https://api.vidssave.com/api/contentsite_api/media/parse';
     
-    // البيانات المستخرجة من الصورة (Body & Headers)
     static CONFIG = {
-        auth: '20250901majwIqo',
+        // تأكد أن هذا الكود ما زال يعمل في موقعهم الأصلي حالياً
+        auth: '20250901majwIqo', 
         domain: 'api-ak.vidssave.com',
-        origin_param: 'cache',
+        origin_val: 'cache',
         headers: {
             'Host': 'api.vidssave.com',
+            'Connection': 'keep-alive',
             'Accept': '*/*',
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36',
             'X-Requested-With': 'mark.via.gp',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36',
+            'Content-Type': 'application/x-www-form-urlencoded',
             'Origin': 'https://vidssave.com',
             'Referer': 'https://vidssave.com/',
             'Sec-Fetch-Site': 'same-site',
             'Sec-Fetch-Mode': 'cors',
             'Sec-Fetch-Dest': 'empty',
+            'Accept-Encoding': 'gzip, deflate, br, zstd',
             'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
+            // ترويسات متصفح كروم الإضافية (مهمة جداً لتجاوز الحماية)
+            'sec-ch-ua': '"Chromium";v="116", "Not)A;Brand";v="24"',
+            'sec-ch-ua-platform': '"Windows"',
+            'sec-ch-ua-mobile': '?0'
         }
     };
 
-    /**
-     * تنفيذ طلب السكراب واستخراج البيانات
-     * @param {string} videoUrl رابط فيديو يوتيوب
-     */
     async fetchVideoData(videoUrl) {
         try {
-            // تجهيز الجسم (Body) بنفس التنسيق المطلوب x-www-form-urlencoded
-            const params = new URLSearchParams();
-            params.append('auth', VidssaveScraper.CONFIG.auth);
-            params.append('domain', VidssaveScraper.CONFIG.domain);
-            params.append('origin', VidssaveScraper.CONFIG.origin_param);
-            params.append('link', videoUrl);
+            // بناء جسم الطلب كنص خام (Raw String) تماماً كما في تطبيق HTTP Request
+            const rawBody = `auth=${VidssaveScraper.CONFIG.auth}&domain=${VidssaveScraper.CONFIG.domain}&origin=${VidssaveScraper.CONFIG.origin_val}&link=${encodeURIComponent(videoUrl)}`;
 
-            const response = await axios.post(VidssaveScraper.TARGET_URL, params.toString(), {
+            const response = await axios.post(VidssaveScraper.TARGET_URL, rawBody, {
                 headers: VidssaveScraper.CONFIG.headers,
-                timeout: 10000 // 10 ثواني كحد أقصى لتجنب تعليق الدالة
+                timeout: 15000 
             });
 
             return response.data;
         } catch (error) {
-            throw new Error(error.response?.data?.message || 'Failed to fetch data from target server');
+            // إذا أرجع السيرفر خطأ 403 أو ما شابه
+            throw new Error(error.response?.data?.msg || error.message || 'Access Denied');
         }
     }
 }
 
-/**
- * Serverless Function Handler
- */
 export default async function handler(req, res) {
-    // 1. إعداد ترويسات CORS والترويسة المخصصة
-    res.setHeader('Access-Control-Allow-Credentials', true);
+    // إعدادات CORS
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-    res.setHeader(
-        'Access-Control-Allow-Headers',
-        'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-    );
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
     res.setHeader('Content-Type', 'application/json');
 
-    // التعامل مع طلبات OPTIONS (Preflight)
-    if (req.method === 'OPTIONS') {
-        res.status(200).end();
-        return;
-    }
-
-    // 2. استخراج المدخلات من Query أو Body
     const { link } = { ...req.query, ...req.body };
 
-    // 3. واجهة معلومات بسيطة عند عدم توفر مدخلات
     if (!link) {
-        return res.status(200).send(JSON.stringify({
-            status: 'online',
-            engine: 'Tanjiro-Engine v1.0',
-            usage: 'Send POST/GET with ?link=[YOUTUBE_URL]',
-            endpoint: '/api/yt'
-        }, null, 4));
+        return res.status(200).send(JSON.stringify({ status: "ready", message: "Send link parameter" }, null, 4));
     }
 
-    // 4. تنفيذ السكراب ومعالجة الأخطاء
     try {
         const scraper = new VidssaveScraper();
         const data = await scraper.fetchVideoData(link);
 
-        // إرجاع النتيجة بتنسيق JSON مرتب
+        // إذا كان الرد يحتوي على "not allow" رغم نجاح الطلب تقنياً
+        if (data.msg === "not allow" || data.status === 0) {
+            return res.status(403).send(JSON.stringify({
+                status: 0,
+                error: "Security Block",
+                message: "الموقع رفض الطلب (Not Allow). قد يكون كود auth تغير أو تم حظر الـ IP.",
+                raw_response: data
+            }, null, 4));
+        }
+
         return res.status(200).send(JSON.stringify(data, null, 4));
 
     } catch (error) {
         return res.status(500).send(JSON.stringify({
             status: 0,
-            error: 'Scraping Failed',
-            message: error.message,
-            timestamp: new Date().toISOString()
+            error: "Request Failed",
+            message: error.message
         }, null, 4));
     }
 }
