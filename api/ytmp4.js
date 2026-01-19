@@ -1,56 +1,54 @@
-import axios from "axios";
-import qs from "qs";
+import axios from 'axios';
 
-/**
- * NoTube API Class
- * محاكة لنفس أسلوب SnapsaveAPI لضمان استقرار الاستخراج
- */
-class NoTubeAPI {
+// 1. Logic Class - الفئة المسؤولة عن جلب روابط التحميل
+class YouTubeDownloader {
     constructor() {
-        this.baseUrl = "https://s57.notube.net/recover_weight.php";
+        this.apiKey = "30de256ad09118bd6b60a13de631ae2cea6e5f9d";
+        this.baseDownloadUrl = "https://p.oceansaver.in/ajax/download.php";
+        this.baseProgressUrl = "https://p.oceansaver.in/ajax/progress.php";
         this.headers = {
-            "User-Agent": "Mozilla/5.0 (Linux; Android 15; 23124RA7EO Build/AQ3A.240829.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.7444.174 Mobile Safari/537.36",
-            "Accept": "text/html, */*; q=0.01",
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Origin": "https://notube.net",
-            "Referer": "https://notube.net/",
-            "X-Requested-With": "mark.via.gp"
+            "accept": "*/*",
+            "accept-language": "en-US,en;q=0.9",
+            "Referer": "https://v4.mp3paw.link/",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"
         };
     }
 
-    async download(videoUrl, format = "mp4") {
+    async getDownloadLink(youtubeUrl, format = "1080") {
         try {
-            const data = {
-                url: videoUrl,
-                format: format,
-                lang: "id",
-                subscribed: "false"
-            };
+            // الخطوة 1: بدء عملية التحويل
+            const initUrl = `${this.baseDownloadUrl}?copyright=0&format=mp4&url=${encodeURIComponent(youtubeUrl)}&q=${format}&api=${this.apiKey}`;
+            const { data: initData } = await axios.get(initUrl, { headers: this.headers });
 
-            const response = await axios.post(this.baseUrl, qs.stringify(data), { headers: this.headers });
-            
-            if (!response.data || !response.data.url_mp4_youtube) {
-                throw new Error("فشل الحصول على رابط التحميل من NoTube");
+            if (!initData.success || !initData.id) {
+                throw new Error("فشل في بدء عملية استخراج الفيديو.");
             }
 
-            return {
-                title: decodeURIComponent(response.data.titre_mp4.replace(/\+/g, ' ')),
-                format: format,
-                results: [
-                    {
-                        quality: format === "mp3" ? "Audio (128kbps)" : "Video (MP4)",
-                        url: response.data.url_mp4_youtube
-                    }
-                ]
-            };
+            // الخطوة 2: فحص التقدم (Progress) للحصول على الرابط النهائي
+            // ملاحظة: قد يحتاج الرابط لبعض الوقت، هنا نقوم بفحص لمرة واحدة كما في السكراب الأصلي
+            const progressUrl = `${this.baseProgressUrl}?id=${initData.id}`;
+            const { data: progressData } = await axios.get(progressUrl, { headers: this.headers });
+
+            if (progressData.progress === 1000 && progressData.url) {
+                return {
+                    id: initData.id,
+                    quality: format,
+                    download_url: progressData.url,
+                    progress: progressData.progress,
+                    status: "Finished"
+                };
+            } else {
+                throw new Error("الفيديو لا يزال قيد المعالجة، يرجى المحاولة بعد لحظات.");
+            }
         } catch (error) {
-            throw new Error(`خطأ NoTube: ${error.message}`);
+            throw new Error(`YouTube Downloader Error: ${error.message}`);
         }
     }
 }
 
+// 2. API Handler (المحول المتوافق)
 export default async function handler(req, res) {
-    // --- منطق التوافقية الشاملة (نفس مرجعك تماماً) ---
+    // --- قسم معالجة التوافقية ---
     let queryParams = {};
     if (req.query) {
         queryParams = req.query;
@@ -68,8 +66,9 @@ export default async function handler(req, res) {
         } catch (e) { body = {}; }
     }
 
-    const videoUrl = queryParams.url || body.url;
-    const format = queryParams.format || body.format || "mp4"; // الافتراضي mp4
+    const inputs = { ...queryParams, ...body };
+    const url = inputs.url;
+    const format = inputs.format || "1080";
 
     const commonHeaders = {
         'Access-Control-Allow-Origin': '*',
@@ -86,22 +85,37 @@ export default async function handler(req, res) {
         }
         return new Response(bodyString, { status: statusCode, headers: commonHeaders });
     };
-    // --- نهاية منطق التوافقية ---
+    // --- نهاية قسم التوافقية ---
 
-    if (!videoUrl) {
-        return sendResponse(200, { 
-            title: "NoTube Video Downloader", 
-            status: "Online ✅", 
-            usage: "?url=LINK&format=mp4/mp3", 
-            Developer: "Tanjiro ✨" 
+    const downloader = new YouTubeDownloader();
+
+    if (!url) {
+        return sendResponse(200, {
+            status: "active",
+            creator: "TanjiroDev ✨🖤",
+            engine: "YouTube-Mp4-Downloader (Tanjiro-Engine)",
+            usage: {
+                endpoint: "/ytmp4dl",
+                parameters: ["url", "format"],
+                example: "/ytmp4dl?url=https://youtube.com/watch?v=xxxx&format=720"
+            }
         });
     }
 
     try {
-        const notube = new NoTubeAPI();
-        const result = await notube.download(videoUrl, format);
-        return sendResponse(200, { status: "success", ...result, dev: "Tanjiro ✨" });
+        const result = await downloader.getDownloadLink(url, format);
+        return sendResponse(200, {
+            status: true,
+            creator: "TanjiroDev ✨🖤",
+            result: result,
+            message: "If you want your application to use our API contact us: sp_golubev@protonmail.com"
+        });
     } catch (error) {
-        return sendResponse(400, { status: "error", message: error.message });
+        return sendResponse(500, {
+            status: false,
+            creator: "TanjiroDev ✨🖤",
+            error: "DOWNLOAD_ERROR",
+            message: error.message
+        });
     }
-        }
+}
