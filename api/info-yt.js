@@ -1,61 +1,58 @@
 // api/yt.js
+import axios from 'axios';
 
-/**
- * Tanjiro-Engine: Vidssave Scraper Logic
- * تم استخراج البيانات بدقة من ملف request1.txt لضمان المطابقة
- */
 class VidssaveScraper {
-    constructor() {
-        this.targetUrl = 'https://api.vidssave.com/api/contentsite_api/media/parse';
-        this.config = {
-            auth: '20250901majwlqo', // من ملف request1.txt
-            domain: 'api-ak.vidssave.com', // من ملف request1.txt
-            origin: 'cache', // من ملف request1.txt
-            headers: {
-                'Host': 'api.vidssave.com',
-                'Connection': 'keep-alive',
-                'sec-ch-ua-platform': '"Windows"',
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36',
-                'sec-ch-ua': '"Chromium";v="143", "Not A(Brand";v="24"',
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'sec-ch-ua-mobile': '?0',
-                'Accept': '*/*',
-                'Origin': 'https://vidssave.com',
-                'X-Requested-With': 'mark.via.gp',
-                'Sec-Fetch-Site': 'same-site',
-                'Sec-Fetch-Mode': 'cors',
-                'Sec-Fetch-Dest': 'empty',
-                'Referer': 'https://vidssave.com/',
-                'Accept-Encoding': 'gzip, deflate, br, zstd',
-                'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
-            }
-        };
-    }
+    static TARGET_URL = 'https://api.vidssave.com/api/contentsite_api/media/parse';
 
-    async fetchVideo(videoUrl) {
-        // بناء البيانات تماماً كما ظهرت في الـ Body بملف request1.txt
-        const bodyParams = new URLSearchParams();
-        bodyParams.append('auth', this.config.auth);
-        bodyParams.append('domain', this.config.domain);
-        bodyParams.append('origin', this.config.origin);
-        bodyParams.append('link', videoUrl);
-
-        const response = await fetch(this.targetUrl, {
-            method: 'POST',
-            headers: this.config.headers,
-            body: bodyParams.toString()
-        });
-
-        if (!response.ok) {
-            throw new Error(`HTTP Error: ${response.status}`);
+    [span_0](start_span)// الإعدادات مأخوذة حرفياً من ملف request1.txt[span_0](end_span)
+    static CONFIG = {
+        auth: '20250901majwlqo',
+        domain: 'api-ak.vidssave.com',
+        origin: 'cache',
+        headers: {
+            'Host': 'api.vidssave.com',
+            'Connection': 'keep-alive',
+            'sec-ch-ua-platform': '"Windows"',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36',
+            'sec-ch-ua': '"Chromium";v="143", "Not A(Brand";v="24"',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'sec-ch-ua-mobile': '?0',
+            'Accept': '*/*',
+            'Origin': 'https://vidssave.com',
+            'X-Requested-With': 'mark.via.gp',
+            'Sec-Fetch-Site': 'same-site',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty',
+            'Referer': 'https://vidssave.com/',
+            'Accept-Encoding': 'gzip, deflate, br, zstd',
+            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
         }
+    };
 
-        return await response.json();
+    async fetch(videoUrl) {
+        try {
+            // بناء الـ Body يدوياً كسلسلة نصية (String) لتجنب parse error
+            [span_1](start_span)// تأكدنا من ترتيب البارامترات كما في الملف المرفق[span_1](end_span)
+            const rawBody = `auth=${VidssaveScraper.CONFIG.auth}` +
+                            `&domain=${VidssaveScraper.CONFIG.domain}` +
+                            `&origin=${VidssaveScraper.CONFIG.origin}` + 
+                            `&link=${encodeURIComponent(videoUrl)}`;
+
+            const response = await axios.post(VidssaveScraper.TARGET_URL, rawBody, {
+                headers: VidssaveScraper.CONFIG.headers,
+                // منع axios من محاولة تحويل الجسم تلقائياً
+                transformRequest: [(data) => data] 
+            });
+
+            return response.data;
+        } catch (error) {
+            throw new Error(error.response?.data?.msg || error.message);
+        }
     }
 }
 
 export default async function handler(req, res) {
-    // إعدادات CORS والترويسات المطلوبة
+    // ترويسات الاستجابة المطلوبة
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('X-Powered-By', 'Tanjiro-Engine');
@@ -63,32 +60,27 @@ export default async function handler(req, res) {
 
     if (req.method === 'OPTIONS') return res.status(200).end();
 
-    // جلب الرابط من الـ Query أو الـ Body
     const { link } = { ...req.query, ...req.body };
 
-    // واجهة المعلومات عند طلب الرابط فارغاً
     if (!link) {
-        return res.status(200).end(JSON.stringify({
+        return res.status(200).send(JSON.stringify({
             status: "online",
-            engine: "Tanjiro-Engine",
-            usage: "/api/yt?link=URL"
+            msg: "Please provide a video link"
         }, null, 4));
     }
 
     try {
         const scraper = new VidssaveScraper();
-        const videoData = await scraper.fetchVideo(link);
+        const result = await scraper.fetch(link);
 
-        // إرجاع كامل بيانات الـ Response كما طلبت
-        return res.status(200).end(JSON.stringify(videoData, null, 4));
+        [span_2](start_span)// طباعة كامل بيانات الـ Response كما في الصورة[span_2](end_span)
+        return res.status(200).send(JSON.stringify(result, null, 4));
 
-    } catch (error) {
-        // نظام معالجة أخطاء ذكي يمنع الـ Crash
-        return res.status(500).end(JSON.stringify({
+    } catch (err) {
+        return res.status(500).send(JSON.stringify({
             status: 0,
-            error: "Scraper Failed",
-            message: error.message,
-            tip: "تأكد من أن كود الـ auth لا يزال صالحاً في موقع vidssave"
+            msg: "Internal Error",
+            details: err.message
         }, null, 4));
     }
 }
