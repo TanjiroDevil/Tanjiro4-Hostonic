@@ -1,5 +1,5 @@
 // api/yt.js
-import axios from 'axios';  // إذا كنت تستخدم axios، تأكد من تثبيته: npm install axios
+import axios from 'axios';
 
 /**
  * Logic Class: VidssaveScraper
@@ -11,7 +11,7 @@ class VidssaveScraper {
     // الترويسات والبيانات الثابتة المستخرجة من طلبك الناجح (مطابقة تماماً)
     static ENGINE_CONFIG = {
         auth: '20250901majwlqo',
-        domain: 'api-ak.vidssave.com',  // تأكد من أنه كامل (ليس api-ak.vi)
+        domain: 'api-ak.vidssave.com',  // تأكد من أنه كامل
         origin: 'cache',
         headers: {
             'Host': 'api.vidssave.com',
@@ -29,7 +29,7 @@ class VidssaveScraper {
             'Sec-Fetch-Dest': 'empty',
             'Referer': 'https://vidssave.com/',
             'Accept-Encoding': 'gzip, deflate, br, zstd',
-            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'  // أضفت en;q=0.7 للتطابق
+            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
         }
     };
 
@@ -39,36 +39,20 @@ class VidssaveScraper {
      */
     async execute(videoLink) {
         try {
-            // بناء جسم الطلب باستخدام URLSearchParams لضمان الترميز والترتيب الصحيح (مطابق للطلب الناجح)
-            const params = new URLSearchParams();
-            params.append('auth', VidssaveScraper.ENGINE_CONFIG.auth);
-            params.append('domain', VidssaveScraper.ENGINE_CONFIG.domain);
-            params.append('origin', VidssaveScraper.ENGINE_CONFIG.origin);
-            params.append('link', videoLink);
+            // بناء جسم الطلب يدوياً كما في requests1.txt (مع ترميز الـ link)
+            const body = `auth=${VidssaveScraper.ENGINE_CONFIG.auth}&domain=${VidssaveScraper.ENGINE_CONFIG.domain}&origin=${VidssaveScraper.ENGINE_CONFIG.origin}&link=${encodeURIComponent(videoLink)}`;
+            
+            // logging للـ body المرسل (للتشخيص)
+            console.log('Sending body:', body);
 
-            // خيار 1: استخدام axios (تأكد من التثبيت)
-            // const response = await axios.post(VidssaveScraper.TARGET_URL, params, {
-            //     headers: VidssaveScraper.ENGINE_CONFIG.headers,
-            //     timeout: 15000
-            // });
-
-            // خيار 2: استخدام fetch (أسهل في Vercel، لا يحتاج dependencies)
-            const response = await fetch(VidssaveScraper.TARGET_URL, {
-                method: 'POST',
+            const response = await axios.post(VidssaveScraper.TARGET_URL, body, {
                 headers: VidssaveScraper.ENGINE_CONFIG.headers,
-                body: params.toString(),
-                signal: AbortSignal.timeout(15000)  // مهلة
+                timeout: 15000
             });
 
-            if (!response.ok) {
-                throw new Error(`HTTP Error: ${response.status}`);
-            }
-
-            const data = await response.json();
-            return data;
-
+            return response.data;
         } catch (error) {
-            console.error('Scraper Error Details:', error);  // logging للتشخيص
+            console.error('Scraper Error Details:', error.response?.data || error.message);
             const errorMsg = error.response?.data?.msg || error.message;
             throw new Error(`Scraper Error: ${errorMsg}`);
         }
@@ -89,26 +73,23 @@ export default async function handler(req, res) {
     // دعم طلبات الـ Preflight
     if (req.method === 'OPTIONS') return res.status(200).end();
 
-    // استقبال البيانات من query أو body (معالجة محسنة لـ form data أو JSON)
+    // استقبال البيانات من query أو body (معالجة محسنة)
     let link;
     if (req.method === 'POST') {
-        // دعم form data (مثل link=url) أو JSON (مثل {"link": "url"})
         if (typeof req.body === 'object' && req.body.link) {
-            link = req.body.link;  // form data parsed
+            link = req.body.link;
         } else if (typeof req.body === 'string') {
             try {
                 const parsed = JSON.parse(req.body);
                 link = parsed.link;
             } catch {
-                // إذا لم يكن JSON، افترض form data كـ string
                 const params = new URLSearchParams(req.body);
                 link = params.get('link');
             }
         }
     }
-    link = link || req.query.link;  // fallback لـ GET
+    link = link || req.query.link;
 
-    // واجهة المعلومات البسيطة
     if (!link) {
         return res.status(200).send(JSON.stringify({
             status: "active",
@@ -122,11 +103,10 @@ export default async function handler(req, res) {
         const scraper = new VidssaveScraper();
         const result = await scraper.execute(link);
 
-        // طباعة كامل بيانات الـ Response كما طلبت
         return res.status(200).send(JSON.stringify(result, null, 4));
 
     } catch (err) {
-        console.error('Handler Error:', err);  // logging للأخطاء
+        console.error('Handler Error:', err);
         return res.status(500).send(JSON.stringify({
             status: 0,
             success: false,
