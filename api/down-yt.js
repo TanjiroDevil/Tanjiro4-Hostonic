@@ -1,107 +1,73 @@
 import axios from "axios";
 import qs from "qs";
 
-/**
- * NoTube API Class
- * محاكة لنفس أسلوب SnapsaveAPI لضمان استقرار الاستخراج
- */
-class NoTubeAPI {
-    constructor() {
-        this.baseUrl = "https://s57.notube.net/recover_weight.php";
-        this.headers = {
-            "User-Agent": "Mozilla/5.0 (Linux; Android 15; 23124RA7EO Build/AQ3A.240829.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.7444.174 Mobile Safari/537.36",
-            "Accept": "text/html, */*; q=0.01",
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Origin": "https://notube.net",
-            "Referer": "https://notube.net/",
-            "X-Requested-With": "mark.via.gp"
+// دالة فك تشفير SnapSave (للحالات الاحتياطية)
+function decodeSnapsave(data) {
+    try {
+        const parts = data.split('}(')[1].split('))')[0].split(',');
+        const h = parts[0].trim().replace(/"/g, '');
+        const n = parts[2].trim().replace(/"/g, '');
+        const t = parseInt(parts[3]);
+        const e = parseInt(parts[4]);
+        const _0xe76c = (d, e, f) => {
+            var g = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/".split("");
+            var h = g.slice(0, e);
+            var i = g.slice(0, f);
+            var j = d.split("").reverse().reduce(function(a, b, c) {
+                if (h.indexOf(b) !== -1) return a += h.indexOf(b) * (Math.pow(e, c));
+            }, 0);
+            var k = "";
+            while (j > 0) { k = i[j % f] + k; j = (j - (j % f)) / f; }
+            return k || "0";
+        };
+        let result = "";
+        for (let i = 0, len = h.length; i < len; i++) {
+            let s = "";
+            while (h[i] !== n[e]) { s += h[i]; i++; }
+            for (let j = 0; j < n.length; j++) s = s.replace(new RegExp(n[j], "g"), j);
+            result += String.fromCharCode(_0xe76c(s, e, 10) - t);
+        }
+        return decodeURIComponent(escape(result));
+    } catch (e) { return ""; }
+}
+
+async function tryNoTube(videoUrl, format) {
+    const response = await axios.post('https://s57.notube.net/recover_weight.php', qs.stringify({
+        url: videoUrl,
+        format: format,
+        lang: 'en'
+    }), {
+        headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/110.0.0.0 Safari/537.36',
+            'Referer': 'https://notube.net/'
+        }
+    });
+    if (response.data && response.data.url_mp4_youtube) {
+        return {
+            title: decodeURIComponent(response.data.titre_mp4.replace(/\+/g, ' ')),
+            url: response.data.url_mp4_youtube
         };
     }
-
-    async download(videoUrl, format = "mp4") {
-        try {
-            const data = {
-                url: videoUrl,
-                format: format,
-                lang: "id",
-                subscribed: "false"
-            };
-
-            const response = await axios.post(this.baseUrl, qs.stringify(data), { headers: this.headers });
-            
-            if (!response.data || !response.data.url_mp4_youtube) {
-                throw new Error("فشل الحصول على رابط التحميل من NoTube");
-            }
-
-            return {
-                title: decodeURIComponent(response.data.titre_mp4.replace(/\+/g, ' ')),
-                format: format,
-                results: [
-                    {
-                        quality: format === "mp3" ? "Audio (128kbps)" : "Video (MP4)",
-                        url: response.data.url_mp4_youtube
-                    }
-                ]
-            };
-        } catch (error) {
-            throw new Error(`خطأ NoTube: ${error.message}`);
-        }
-    }
+    throw new Error("NoTube Failed");
 }
 
 export default async function handler(req, res) {
-    // --- منطق التوافقية الشاملة (نفس مرجعك تماماً) ---
-    let queryParams = {};
-    if (req.query) {
-        queryParams = req.query;
-    } else if (req.url) {
-        try {
-            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
-            queryParams = Object.fromEntries(urlObj.searchParams.entries());
-        } catch (e) { queryParams = {}; }
-    }
+    const videoUrl = req.query.url || req.body.url;
+    const format = req.query.format || "mp4";
 
-    let body = {};
-    if (req.body) {
-        try {
-            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-        } catch (e) { body = {}; }
-    }
-
-    const videoUrl = queryParams.url || body.url;
-    const format = queryParams.format || body.format || "mp4"; // الافتراضي mp4
-
-    const commonHeaders = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'X-Powered-By': 'Tanjiro-Engine',
-        'Content-Type': 'application/json; charset=utf-8'
-    };
-
-    const sendResponse = (statusCode, payload) => {
-        const bodyString = JSON.stringify(payload, null, 4);
-        if (res && typeof res.status === 'function') {
-            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
-            return res.status(statusCode).send(bodyString);
-        }
-        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
-    };
-    // --- نهاية منطق التوافقية ---
-
-    if (!videoUrl) {
-        return sendResponse(200, { 
-            title: "NoTube Video Downloader", 
-            status: "Online ✅", 
-            usage: "?url=LINK&format=mp4/mp3", 
-            Developer: "Tanjiro ✨" 
-        });
-    }
+    if (!videoUrl) return res.status(200).json({ status: "error", message: "Missing URL" });
 
     try {
-        const notube = new NoTubeAPI();
-        const result = await notube.download(videoUrl, format);
-        return sendResponse(200, { status: "success", ...result, dev: "Tanjiro ✨" });
-    } catch (error) {
-        return sendResponse(400, { status: "error", message: error.message });
+        // محاولة NoTube أولاً
+        const result = await tryNoTube(videoUrl, format);
+        return res.status(200).json({
+            status: "success",
+            title: result.title,
+            results: [{ quality: format, url: result.url }],
+            dev: "Tanjiro ✨"
+        });
+    } catch (e) {
+        // إذا فشل NoTube، يمكن إضافة محرك آخر هنا مستقبلاً
+        return res.status(400).json({ status: "error", message: "جميع المحاولات فشلت" });
     }
 }
