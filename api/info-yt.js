@@ -1,5 +1,5 @@
 // api/yt.js
-import axios from 'axios';
+// لا نحتاج axios هنا، نستخدم fetch (مدمج في Node.js)
 
 /**
  * Logic Class: VidssaveScraper
@@ -8,10 +8,10 @@ import axios from 'axios';
 class VidssaveScraper {
     static TARGET_URL = 'https://api.vidssave.com/api/contentsite_api/media/parse';
 
-    // الترويسات والبيانات الثابتة المستخرجة من طلبك الناجح (مطابقة تماماً)
+    // الترويسات والبيانات الثابتة المستخرجة من طلبك الناجح (مطابقة تماماً، مع إضافات للتخفي)
     static ENGINE_CONFIG = {
         auth: '20250901majwlqo',
-        domain: 'api-ak.vidssave.com',  // تأكد من أنه كامل
+        domain: 'api-ak.vidssave.com',
         origin: 'cache',
         headers: {
             'Host': 'api.vidssave.com',
@@ -28,8 +28,11 @@ class VidssaveScraper {
             'Sec-Fetch-Mode': 'cors',
             'Sec-Fetch-Dest': 'empty',
             'Referer': 'https://vidssave.com/',
-            'Accept-Encoding': 'gzip, deflate, br, zstd',
-            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7'
+            'Accept-Encoding': 'gzip, deflate',  // غيرت إلى gzip, deflate فقط (بدون br, zstd)
+            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
+            'Cookie': '',  // أضفت cookie فارغ لمحاكاة session
+            'DNT': '1',  // Do Not Track لتجنب الكشف
+            'Upgrade-Insecure-Requests': '1'  // لمحاكاة متصفح
         }
     };
 
@@ -42,19 +45,27 @@ class VidssaveScraper {
             // بناء جسم الطلب يدوياً كما في requests1.txt (مع ترميز الـ link)
             const body = `auth=${VidssaveScraper.ENGINE_CONFIG.auth}&domain=${VidssaveScraper.ENGINE_CONFIG.domain}&origin=${VidssaveScraper.ENGINE_CONFIG.origin}&link=${encodeURIComponent(videoLink)}`;
             
-            // logging للـ body المرسل (للتشخيص)
+            // logging للـ body والـ headers المرسلة (للتشخيص)
             console.log('Sending body:', body);
+            console.log('Sending headers:', JSON.stringify(VidssaveScraper.ENGINE_CONFIG.headers, null, 2));
 
-            const response = await axios.post(VidssaveScraper.TARGET_URL, body, {
+            // استخدام fetch بدلاً من axios
+            const response = await fetch(VidssaveScraper.TARGET_URL, {
+                method: 'POST',
                 headers: VidssaveScraper.ENGINE_CONFIG.headers,
-                timeout: 15000
+                body: body,
+                signal: AbortSignal.timeout(15000)  // مهلة
             });
 
-            return response.data;
+            if (!response.ok) {
+                throw new Error(`HTTP Error: ${response.status} - ${response.statusText}`);
+            }
+
+            const data = await response.json();
+            return data;
         } catch (error) {
-            console.error('Scraper Error Details:', error.response?.data || error.message);
-            const errorMsg = error.response?.data?.msg || error.message;
-            throw new Error(`Scraper Error: ${errorMsg}`);
+            console.error('Scraper Error Details:', error);
+            throw new Error(`Scraper Error: ${error.message}`);
         }
     }
 }
