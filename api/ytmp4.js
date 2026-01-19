@@ -2,8 +2,8 @@ import axios from "axios";
 import qs from "qs";
 
 /**
- * NoTube API Class - MP4 Version
- * تم قصر الاستخراج على صيغة mp4 فقط
+ * NoTube API Class
+ * محاكة لنفس أسلوب SnapsaveAPI لضمان استقرار الاستخراج
  */
 class NoTubeAPI {
     constructor() {
@@ -18,12 +18,11 @@ class NoTubeAPI {
         };
     }
 
-    async download(videoUrl) {
+    async download(videoUrl, format = "mp4") {
         try {
-            // تثبيت الصيغة على mp4 دائماً
             const data = {
                 url: videoUrl,
-                format: "mp4", 
+                format: format,
                 lang: "id",
                 subscribed: "false"
             };
@@ -31,15 +30,15 @@ class NoTubeAPI {
             const response = await axios.post(this.baseUrl, qs.stringify(data), { headers: this.headers });
             
             if (!response.data || !response.data.url_mp4_youtube) {
-                throw new Error("فشل الحصول على رابط تحميل MP4 من NoTube");
+                throw new Error("فشل الحصول على رابط التحميل من NoTube");
             }
 
             return {
                 title: decodeURIComponent(response.data.titre_mp4.replace(/\+/g, ' ')),
-                format: "mp4",
+                format: format,
                 results: [
                     {
-                        quality: "Video (MP4)",
+                        quality: format === "mp3" ? "Audio (128kbps)" : "Video (MP4)",
                         url: response.data.url_mp4_youtube
                     }
                 ]
@@ -51,7 +50,7 @@ class NoTubeAPI {
 }
 
 export default async function handler(req, res) {
-    // --- منطق التوافقية الشاملة ---
+    // --- منطق التوافقية الشاملة (نفس مرجعك تماماً) ---
     let queryParams = {};
     if (req.query) {
         queryParams = req.query;
@@ -70,6 +69,7 @@ export default async function handler(req, res) {
     }
 
     const videoUrl = queryParams.url || body.url;
+    const format = queryParams.format || body.format || "mp4"; // الافتراضي mp4
 
     const commonHeaders = {
         'Access-Control-Allow-Origin': '*',
@@ -90,19 +90,18 @@ export default async function handler(req, res) {
 
     if (!videoUrl) {
         return sendResponse(200, { 
-            title: "NoTube MP4 Downloader", 
+            title: "NoTube Video Downloader", 
             status: "Online ✅", 
-            usage: "?url=LINK", // تم إزالة format من التعليمات
+            usage: "?url=LINK&format=mp4/mp3", 
             Developer: "Tanjiro ✨" 
         });
     }
 
     try {
         const notube = new NoTubeAPI();
-        // استدعاء التحميل بدون تمرير صيغة لأنه تم تثبيتها بالداخل
-        const result = await notube.download(videoUrl);
+        const result = await notube.download(videoUrl, format);
         return sendResponse(200, { status: "success", ...result, dev: "Tanjiro ✨" });
     } catch (error) {
         return sendResponse(400, { status: "error", message: error.message });
     }
-}
+        }
