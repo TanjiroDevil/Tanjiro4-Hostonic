@@ -1,66 +1,108 @@
 import axios from "axios";
 import qs from "qs";
 
-class NoTubeVideo {
+/**
+ * NoTube API Class - MP4 Version
+ * تم قصر الاستخراج على صيغة mp4 فقط
+ */
+class NoTubeAPI {
     constructor() {
-        // تم تغيير السيرفر ليكون أكثر استقراراً أو تحديثه عند الضرورة
-        this.baseUrl = "https://notube.net/api-v2/convert"; 
+        this.baseUrl = "https://s57.notube.net/recover_weight.php";
         this.headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Accept": "*/*",
+            "User-Agent": "Mozilla/5.0 (Linux; Android 15; 23124RA7EO Build/AQ3A.240829.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.7444.174 Mobile Safari/537.36",
+            "Accept": "text/html, */*; q=0.01",
             "Content-Type": "application/x-www-form-urlencoded",
             "Origin": "https://notube.net",
-            "Referer": "https://notube.net/en/youtube-app-v6",
-            "X-Requested-With": "XMLHttpRequest"
+            "Referer": "https://notube.net/",
+            "X-Requested-With": "mark.via.gp"
         };
     }
 
-    async getMp4(videoUrl) {
+    async download(videoUrl) {
         try {
+            // تثبيت الصيغة على mp4 دائماً
             const data = {
                 url: videoUrl,
-                format: "mp4",
-                lang: "en"
+                format: "mp4", 
+                lang: "id",
+                subscribed: "false"
             };
 
             const response = await axios.post(this.baseUrl, qs.stringify(data), { headers: this.headers });
             
-            // تحقق مما إذا كانت الاستجابة تحتوي على رابط التحميل أو خطأ
-            if (response.data && response.data.status === "success") {
-                return {
-                    status: "success",
-                    title: response.data.title || "Video File",
-                    quality: "HD / MP4",
-                    download_url: response.data.url, // NoTube أحياناً يغير اسم الحقل إلى url فقط
-                    dev: "Tanjiro ✨"
-                };
-            } else {
-                // إذا لم ينجح، نحاول البحث في الحقول القديمة التي كنت تستخدمها
-                const finalUrl = response.data.url_mp4_youtube || response.data.url;
-                if (!finalUrl) throw new Error("الموقع لم يقم بإنشاء رابط تحميل، جرب رابط فيديو آخر.");
-                
-                return {
-                    status: "success",
-                    title: response.data.titre_mp4 ? decodeURIComponent(response.data.titre_mp4.replace(/\+/g, ' ')) : "Video",
-                    download_url: finalUrl,
-                    dev: "Tanjiro ✨"
-                };
+            if (!response.data || !response.data.url_mp4_youtube) {
+                throw new Error("فشل الحصول على رابط تحميل MP4 من NoTube");
             }
+
+            return {
+                title: decodeURIComponent(response.data.titre_mp4.replace(/\+/g, ' ')),
+                format: "mp4",
+                results: [
+                    {
+                        quality: "Video (MP4)",
+                        url: response.data.url_mp4_youtube
+                    }
+                ]
+            };
         } catch (error) {
-            throw new Error(`فشل استخراج الفيديو: ${error.response?.data?.message || error.message}`);
+            throw new Error(`خطأ NoTube: ${error.message}`);
         }
     }
 }
 
 export default async function handler(req, res) {
-    const videoUrl = req.query.url || req.body?.url;
-    if (!videoUrl) return res.status(200).json({ status: "info", message: "أرسل رابط فيديو يوتيوب عبر ?url=" });
+    // --- منطق التوافقية الشاملة ---
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
+    }
+
+    let body = {};
+    if (req.body) {
+        try {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
+
+    const videoUrl = queryParams.url || body.url;
+
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
+    };
+
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+    };
+    // --- نهاية منطق التوافقية ---
+
+    if (!videoUrl) {
+        return sendResponse(200, { 
+            title: "NoTube MP4 Downloader", 
+            status: "Online ✅", 
+            usage: "?url=LINK", // تم إزالة format من التعليمات
+            Developer: "Tanjiro ✨" 
+        });
+    }
 
     try {
-        const engine = new NoTubeVideo();
-        const result = await engine.getMp4(videoUrl);
-        res.status(200).json(result);
-    } catch (e) {
-        res.status(400).json({ status: "error", message: e.message });
+        const notube = new NoTubeAPI();
+        // استدعاء التحميل بدون تمرير صيغة لأنه تم تثبيتها بالداخل
+        const result = await notube.download(videoUrl);
+        return sendResponse(200, { status: "success", ...result, dev: "Tanjiro ✨" });
+    } catch (error) {
+        return sendResponse(400, { status: "error", message: error.message });
     }
 }
