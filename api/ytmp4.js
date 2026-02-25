@@ -1,7 +1,7 @@
 import fetch from 'node-fetch';
 
 /**
- * دالة استخراج البيانات من NoTube
+ * دالة جلب البيانات من NoTube
  */
 async function youtubeV2(url, format) {
   const data = new URLSearchParams();
@@ -28,76 +28,84 @@ async function youtubeV2(url, format) {
     const json = await response.json();
 
     if (json.error || !json.url_mp4_youtube) {
-      throw new Error(json.error || "Failed to get download link.");
+      throw new Error(json.error || "فشل في استخراج الرابط من المصدر.");
     }
 
     return {
-      title: json.titre_mp4 ? decodeURIComponent(json.titre_mp4.replace(/\+/g, ' ')) : 'Video',
+      title: json.titre_mp4 ? decodeURIComponent(json.titre_mp4.replace(/\+/g, ' ')) : 'Youtube Video',
       format: format,
       download: json.url_mp4_youtube
     };
   } catch (error) {
-    throw new Error("Source Error: " + error.message);
+    throw new Error("خطأ في السكربت: " + error.message);
   }
 }
 
-/**
- * المعالج الرئيسي الموحد للمنصتين (Vercel & Netlify)
- */
 export default async function handler(req, res) {
-  // 1. استخراج الباراميترات بذكاء (دعم Vercel و Netlify Functions)
-  const query = req.query || (req.queryStringParameters) || (req.url ? Object.fromEntries(new URL(req.url, `http://${req.headers?.host || 'localhost'}`).searchParams) : {});
-  
-  const videoUrl = query.url;
-  const currentPath = req.url || "";
+  // --- منطق التوافقية لاستخراج الباراميترز ---
+  let queryParams = {};
+  if (req.query) {
+    queryParams = req.query;
+  } else if (req.url) {
+    try {
+      const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+      queryParams = Object.fromEntries(urlObj.searchParams.entries());
+    } catch (e) { queryParams = {}; }
+  }
 
-  // 2. التحقق من وجود رابط الفيديو
+  // تحديد الباراميترز المطلوبة
+  const { mp3url, mp4url } = queryParams;
+
+  const commonHeaders = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Content-Type': 'application/json; charset=utf-8'
+  };
+
+  const sendResponse = (statusCode, payload) => {
+    const bodyString = JSON.stringify(payload, null, 4);
+    if (res && typeof res.status === 'function') {
+      Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+      return res.status(statusCode).send(bodyString);
+    }
+    return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+  };
+  // --- نهاية التوافقية ---
+
+  // فحص أي باراميتر تم استخدامه
+  let videoUrl = "";
+  let format = "";
+
+  if (mp3url) {
+    videoUrl = mp3url;
+    format = "mp3";
+  } else if (mp4url) {
+    videoUrl = mp4url;
+    format = "mp4";
+  }
+
+  // إذا لم يتم إرسال أي منهما
   if (!videoUrl) {
-    const errorResponse = { status: false, error: "Parameter 'url' is required" };
-    return res?.status ? res.status(400).json(errorResponse) : { statusCode: 400, body: JSON.stringify(errorResponse) };
+    return sendResponse(200, { 
+      status: "Online ✅",
+      instruction: "استخدم mp3url للصوت أو mp4url للفيديو",
+      usage: {
+        audio: "?mp3url=LINK",
+        video: "?mp4url=LINK"
+      }
+    });
   }
 
   try {
-    // 3. تحديد الصيغة (mp3 أو mp4) بناءً على الرابط
-    let format = "mp3";
-    if (currentPath.includes("mp4") || currentPath.includes("video")) {
-      format = "mp4";
-    }
-
     const result = await youtubeV2(videoUrl, format);
-
-    const successResponse = {
+    return sendResponse(200, {
       status: true,
-      creator: "Gemini AI",
       result: {
-        name: format === "mp4" ? "Ytdl Mp4 V2" : "Ytdl Mp3 V2",
+        type: format === "mp4" ? "Video (MP4)" : "Audio (MP3)",
         ...result
       }
-    };
-
-    // 4. إرسال الاستجابة حسب المنصة
-    if (res && typeof res.status === 'function') {
-      // لـ Vercel
-      return res.status(200).json(successResponse);
-    } else {
-      // لـ Netlify Functions
-      return {
-        statusCode: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(successResponse)
-      };
-    }
-
-  } catch (err) {
-    const failResponse = { status: false, error: err.message };
-    if (res && typeof res.status === 'function') {
-      return res.status(500).json(failResponse);
-    } else {
-      return {
-        statusCode: 500,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(failResponse)
-      };
-    }
+    });
+  } catch (error) {
+    return sendResponse(500, { status: false, error: error.message });
   }
 }
