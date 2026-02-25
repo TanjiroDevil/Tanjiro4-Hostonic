@@ -1,100 +1,86 @@
-const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fetch(...args));
-const { URLSearchParams } = require('url');
+import fetch from 'node-fetch';
 
 /**
- * Youtube Downloader V2 (NoTube)
- * @param {String} url
- * @param {String} format mp3 | mp4
+ * دالة استخراج البيانات من NoTube
  */
 async function youtubeV2(url, format) {
-  const yt = {
-    title: null,
-    format,
-    download: null
-  };
-
   const data = new URLSearchParams();
   data.append('url', url);
   data.append('format', format);
-  data.append('lang', 'id');
+  data.append('lang', 'en');
   data.append('subscribed', 'false');
 
   const options = {
     method: 'POST',
     headers: {
-      'User-Agent': 'Mozilla/5.0 (Linux; Android 15; 23124RA7EO Build/AQ3A.240829.003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.7444.174 Mobile Safari/537.36',
-      'Accept': 'text/html, */*; q=0.01',
-      'Accept-Encoding': 'gzip, deflate, br, zstd',
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'sec-ch-ua-platform': '"Android"',
-      'sec-ch-ua': '"Chromium";v="142", "Android WebView";v="142", "Not_A Brand";v="99"',
-      'sec-ch-ua-mobile': '?1',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36',
+      'Accept': 'application/json, text/javascript, */*; q=0.01',
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
       'Origin': 'https://notube.net',
-      'X-Requested-With': 'mark.via.gp',
-      'Sec-Fetch-Site': 'same-site',
-      'Sec-Fetch-Mode': 'cors',
-      'Sec-Fetch-Dest': 'empty',
       'Referer': 'https://notube.net/',
-      'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7'
+      'X-Requested-With': 'XMLHttpRequest'
     },
     body: data
   };
 
-  const response = await fetch(
-    'https://s57.notube.net/recover_weight.php',
-    options
-  ).then(res => res.text());
+  try {
+    const response = await fetch('https://s57.notube.net/recover_weight.php', options);
+    const json = await response.json();
 
-  const json = JSON.parse(response);
+    if (json.error || !json.url_mp4_youtube) {
+      throw new Error(json.error || "Failed to get download link from provider.");
+    }
 
-  yt.title = decodeURIComponent(json.titre_mp4.replace(/\+/g, ' '));
-  yt.download = json.url_mp4_youtube;
-
-  return yt;
+    return {
+      title: json.titre_mp4 ? decodeURIComponent(json.titre_mp4.replace(/\+/g, ' ')) : 'Video',
+      format: format,
+      download: json.url_mp4_youtube
+    };
+  } catch (error) {
+    throw new Error("Source Error: " + error.message);
+  }
 }
 
-module.exports = [
-  {
-    name: "Ytdl Mp3 V2",
-    desc: "Youtube mp3 downloader V2",
-    category: "Downloader",
-    path: "/download/ytdl-mp3-v2?url=",
-    async run(req, res) {
-      const { url } = req.query;
+/**
+ * الـ Handler الأساسي لـ Vercel/Netlify
+ */
+export default async function handler(req, res) {
+  const { url } = req.query;
+  const fullPath = req.url || "";
 
-
-      if (!url) {
-        return res.json({ status: false, error: "Url is required" });
-      }
-
-      try {
-        const result = await youtubeV2(url, "mp3");
-        res.status(200).json({ status: true, result });
-      } catch (err) {
-        res.status(500).json({ status: false, error: err.message });
-      }
-    }
-  },
-
-  {
-    name: "Ytdl Mp4 V2",
-    desc: "Youtube mp4 downloader V2",
-    category: "Downloader",
-    path: "/download/ytdl-mp4-v2?url=",
-    async run(req, res) {
-      const { url } = req.query;
-
-
-      if (!url) {
-        return res.json({ status: false, error: "Url is required" });
-      }
-
-      try {
-        const result = await youtubeV2(url, "mp4");
-        res.status(200).json({ status: true, result });
-      } catch (err) {
-        res.status(500).json({ status: false, error: err.message });
-      }
-    }
+  // التحقق من وجود الرابط
+  if (!url) {
+    return res.status(400).json({ 
+      status: false, 
+      error: "الرجاء إدخال رابط اليوتيوب في باراميتر url" 
+    });
   }
-];
+
+  try {
+    // تحديد الصيغة بناءً على المسار (Path) الذي طلبه المستخدم
+    // إذا كان الرابط يحتوي على ytdl-mp4-v2 سيحولها لـ mp4، وإلا فـ mp3 افتراضياً
+    let format = "mp3";
+    if (fullPath.includes("ytdl-mp4-v2")) {
+      format = "mp4";
+    }
+
+    const result = await youtubeV2(url, format);
+
+    // إرسال النتيجة بنجاح
+    return res.status(200).json({
+      status: true,
+      creator: "Gemini AI",
+      result: {
+        name: format === "mp4" ? "Ytdl Mp4 V2" : "Ytdl Mp3 V2",
+        ...result
+      }
+    });
+
+  } catch (err) {
+    // معالجة الأخطاء لمنع كراش السيرفر
+    return res.status(500).json({ 
+      status: false, 
+      error: err.message 
+    });
+  }
+}
