@@ -28,7 +28,7 @@ async function youtubeV2(url, format) {
     const json = await response.json();
 
     if (json.error || !json.url_mp4_youtube) {
-      throw new Error(json.error || "Failed to get download link from provider.");
+      throw new Error(json.error || "Failed to get download link.");
     }
 
     return {
@@ -42,45 +42,62 @@ async function youtubeV2(url, format) {
 }
 
 /**
- * الـ Handler الأساسي لـ Vercel/Netlify
+ * المعالج الرئيسي الموحد للمنصتين (Vercel & Netlify)
  */
 export default async function handler(req, res) {
-  const { url } = req.query;
-  const fullPath = req.url || "";
+  // 1. استخراج الباراميترات بذكاء (دعم Vercel و Netlify Functions)
+  const query = req.query || (req.queryStringParameters) || (req.url ? Object.fromEntries(new URL(req.url, `http://${req.headers?.host || 'localhost'}`).searchParams) : {});
+  
+  const videoUrl = query.url;
+  const currentPath = req.url || "";
 
-  // التحقق من وجود الرابط
-  if (!url) {
-    return res.status(400).json({ 
-      status: false, 
-      error: "الرجاء إدخال رابط اليوتيوب في باراميتر url" 
-    });
+  // 2. التحقق من وجود رابط الفيديو
+  if (!videoUrl) {
+    const errorResponse = { status: false, error: "Parameter 'url' is required" };
+    return res?.status ? res.status(400).json(errorResponse) : { statusCode: 400, body: JSON.stringify(errorResponse) };
   }
 
   try {
-    // تحديد الصيغة بناءً على المسار (Path) الذي طلبه المستخدم
-    // إذا كان الرابط يحتوي على ytdl-mp4-v2 سيحولها لـ mp4، وإلا فـ mp3 افتراضياً
+    // 3. تحديد الصيغة (mp3 أو mp4) بناءً على الرابط
     let format = "mp3";
-    if (fullPath.includes("ytdl-mp4-v2")) {
+    if (currentPath.includes("mp4") || currentPath.includes("video")) {
       format = "mp4";
     }
 
-    const result = await youtubeV2(url, format);
+    const result = await youtubeV2(videoUrl, format);
 
-    // إرسال النتيجة بنجاح
-    return res.status(200).json({
+    const successResponse = {
       status: true,
       creator: "Gemini AI",
       result: {
         name: format === "mp4" ? "Ytdl Mp4 V2" : "Ytdl Mp3 V2",
         ...result
       }
-    });
+    };
+
+    // 4. إرسال الاستجابة حسب المنصة
+    if (res && typeof res.status === 'function') {
+      // لـ Vercel
+      return res.status(200).json(successResponse);
+    } else {
+      // لـ Netlify Functions
+      return {
+        statusCode: 200,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(successResponse)
+      };
+    }
 
   } catch (err) {
-    // معالجة الأخطاء لمنع كراش السيرفر
-    return res.status(500).json({ 
-      status: false, 
-      error: err.message 
-    });
+    const failResponse = { status: false, error: err.message };
+    if (res && typeof res.status === 'function') {
+      return res.status(500).json(failResponse);
+    } else {
+      return {
+        statusCode: 500,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(failResponse)
+      };
+    }
   }
 }
