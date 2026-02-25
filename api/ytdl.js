@@ -34,7 +34,9 @@ async function youtubeV2(url, format) {
     return {
       title: json.titre_mp4 ? decodeURIComponent(json.titre_mp4.replace(/\+/g, ' ')) : 'Youtube Video',
       format: format,
-      download: json.url_mp4_youtube
+      download: json.url_mp4_youtube,
+
+      Creator: "TanjiroDev 🖤✨"
     };
   } catch (error) {
     throw new Error("خطأ في السكربت: " + error.message);
@@ -88,6 +90,7 @@ export default async function handler(req, res) {
   if (!videoUrl) {
     return sendResponse(200, { 
       status: "Online ✅",
+      Creator: "TanjiroDev",
       instruction: "استخدم mp3url للصوت أو mp4url للفيديو",
       usage: {
         audio: "?mp3url=LINK",
