@@ -25,8 +25,25 @@ class GeminiHistory {
             'Sec-Fetch-Dest': 'empty',
             'Referer': 'https://gemini.google.com/',
             'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
-            'Cookie': '__Secure-BUCKET=CNgD; HSID=AEUge3fWRe60PTneb; SSID=AMGIe4xXvWB923hMg; APISID=Uo7zpnN3v8F8srLJ/A9di8iramlqsGjBZc; SAPISID=0huF1adUQf-WRACQ/AsqLSRnucDKAleEoI; __Secure-1PAPISID=0huF1adUQf-WRACQ/AsqLSRnucDKAleEoI; __Secure-3PAPISID=0huF1adUQf-WRACQ/AsqLSRnucDKAleEoI; SEARCH_SAMESITE=CgQIxqAB; AEC=AaJma5u3RmbuDcmTQadYod7SeRJWU87Txa89ZtlCKLAWzuaQw7zv0l-QRLw; SID=g.a0008gi_E5IVRVemUs4A0eKsdoN1slZmIOKfCDW4WsMxBnj3jaeibzC315FF49rvivnTgtIskAACgYKAVMSARISFQHGX2MiaxbosZ7V5xrcj8sP-ZfR1BoVAUF8yKq4fko6OuP9DkNtbblXpgyF0076; __Secure-1PSID=g.a0008gi_E5IVRVemUs4A0eKsdoN1slZmIOKfCDW4WsMxBnj3jaei5OiB17I4Bc2c9VENxdDc_gACgYKAQISARISFQHGX2MirEThmT0-kb8NbFDYOc7SBxoVAUF8yKpzRsPwV7I-0cUoYl5cEtM-0076; __Secure-3PSID=g.a0008gi_E5IVRVemUs4A0eKsdoN1slZmIOKfCDW4WsMxBnj3jaeiSDI_05Oc5DkmItcadGaS3wACgYKAeESARISFQHGX2MiFcIHQbaG50-E2-wiGtRYqRoVAUF8yKp2xN36iqKAtVXi6XjlNg1c0076; NID=530=PjDITSudGg_yi7kviPK0QSLO3Li8xBmob3QH9BYxWZz-8WlPAoCvCI2odybHBm-P49PRrl0F_N5J67FgHwsz6FmbGhbY83_s2DzWdsk2-qVx81XsGSeTI-N6UeDyKlzDtf6sNLjbC32dFnilIOguVCECqhZ0cPwbCkxO7aFDWRAs3qw-yelcp65frT-OaShiB5_0qkL8_SjaEmJzhRBOGK6ohf2ejuBIDhmii1mHKPLYYacVo3khko6awqaLQJHlk53_dIQStkjFtEKgAcam3UZ_mwpLiegPH0tR_QuwmLWxQyjbnCMoibQE49B1fHIITVhQwVvhSaxy8BZhyqVyDx_I2q4arPQAu_YWpex5HdooIoHaPb6rCP2p1bkDGfkVyyvc1D5qgxKiFbZesaRJvDu1uxPhUlJUdvjWCShLE3BlXu46G95UsKaYP6fFYiE0oGSsWaaWodpWhRBKwEcZGKarLNKxy3LGbiNbuAdo87Jag6NQ5Hh6a3H9owtVaCzJiQFVacxQkA21Tp3DeXvslYaFSyp1Z75taBYRt6ompI2ZmT-iqBKPIQwe-Sr_sNoR833omPVgXmro06GA4saud03eRxwHfBW0FkaePBi1DeSmPOiGzKqhNhRo52OA-eftLD0FKZ29m6BW1l-fX4Iwenza-dWgiW5YklivGTStPlSH8e821PgXjYlfU7iH27VVKQT_pEEWnYMRPrLJ5KJmf44g2l6XcZimOJNLDqPD9gukG3k; __Secure-1PSIDTS=sidts-CjEBWhotCQiblflD2QukF02m1Wt64DquCl7TsRMIi63wIHgg761iA0o0hwvx1W_XDV_3EAA; __Secure-3PSIDTS=sidts-CjEBWhotCQiblflD2QukF02m1Wt64DquCl7TsRMIi63wIHgg761iA0o0hwvx1W_XDV_3EAA; SIDCC=AKEyXzX9gJKQuUF56d3Hwqp_ZeppIOP9RMKYDcCx0aN_LLwOOIUQ1fiqrNsg9l8Ou7nSZQHo; __Secure-1PSIDCC=AKEyXzU9Up8jSeOlJ84HuPEmLuLv7fnFhxM7VQzqNa7addx4ZPT4ysfzTCt7ShXVkcmboJpp; __Secure-3PSIDCC=AKEyXzWJkFqCUgaRvYEdWAux4B2MBDV3k-BKcoSJyHDUYYywHy2XoANTMbgGKJQISD-epbQw-g'
+            'Cookie': '__Secure-BUCKET=CNgD; HSID=...'
         };
+    }
+
+    // 🔥 دالة ذكية لاستخراج JSON الصحيح
+    extractJson(text) {
+        const cleaned = text.replace(/^\)\]\}'\n/, '');
+        const lines = cleaned.split('\n').filter(Boolean);
+
+        for (let line of lines) {
+            try {
+                const parsed = JSON.parse(line);
+                if (parsed?.[0]?.[2]) {
+                    return JSON.parse(parsed[0][2]);
+                }
+            } catch (e) {}
+        }
+
+        throw new Error("No valid JSON chunk found");
     }
 
     async getList() {
@@ -38,32 +55,20 @@ class GeminiHistory {
                 timeout: 30000
             });
 
-            // --- الطريقة البسيطة والفعالة (كما طلبت) ---
-            const data = response.data;
-            
-            // حذف أول سطر (التوقيع) وأي أسطر تحتوي على أرقام فقط (الـ Chunking)
-            const lines = data.split('\n');
-            const filteredData = lines
-                .filter(line => line.trim() && !/^\d+$/.test(line.trim()) && !line.startsWith(")]}'"))
-                .join('');
-
-            // الآن النص أصبح عبارة عن مصفوفات JSON متتالية، سنأخذ المصفوفة التي تحتوي MaZiqc
-            const match = filteredData.match(/\[\["wrb\.fr","MaZiqc"[\s\S]*?,"generic"\]\]/);
-            
-            if (!match) throw new Error("Format Mismatch");
-
-            const parsed = JSON.parse(match[0]);
-            const innerData = JSON.parse(parsed[2]);
+            const innerData = this.extractJson(response.data);
             const chats = innerData[1] || [];
 
             return chats.map(c => ({
                 id: c[0],
                 title: c[1],
-                timestamp: c[5] ? c[5][0] : null
+                timestamp: c[5] ? c[5][0] : null,
+                timeHuman: c[5]
+                    ? new Date(c[5][0] * 1000).toLocaleString('ar-YE')
+                    : "غير معروف"
             }));
 
         } catch (error) {
-            throw new Error(`Simple Extraction Failed: ${error.message}`);
+            throw new Error(`Execution Failed: ${error.message}`);
         }
     }
 }
@@ -78,20 +83,32 @@ export default async function handler(req, res) {
 
     const sendResponse = (statusCode, payload) => {
         const bodyString = JSON.stringify(payload, null, 4);
+
         if (res && typeof res.status === 'function') {
             Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
             return res.status(statusCode).send(bodyString);
         }
+
         return new Response(bodyString, { status: statusCode, headers: commonHeaders });
     };
 
     if (req.method === 'OPTIONS') return sendResponse(200, { message: "ok" });
 
     try {
-        const scraper = new GeminiHistory();
-        const results = await scraper.getList();
-        return sendResponse(200, { status: "success", result: results });
+        const history = new GeminiHistory();
+        const output = await history.getList();
+
+        return sendResponse(200, {
+            status: "success",
+            dev: "Tanjiro ✨",
+            total: output.length,
+            result: output
+        });
+
     } catch (error) {
-        return sendResponse(500, { status: "error", message: error.message });
+        return sendResponse(500, {
+            status: "error",
+            message: error.message
+        });
     }
 }
