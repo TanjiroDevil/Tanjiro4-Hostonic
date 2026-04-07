@@ -29,21 +29,36 @@ class GeminiHistory {
         };
     }
 
-    // 🔥 دالة ذكية لاستخراج JSON الصحيح
+    // 🔥 parser ديناميكي قوي يتحمل تغييرات Gemini
     extractJson(text) {
-        const cleaned = text.replace(/^\)\]\}'\n/, '');
+        const cleaned = text.replace(/^\)\]\}'\n?/, '');
         const lines = cleaned.split('\n').filter(Boolean);
 
         for (let line of lines) {
             try {
                 const parsed = JSON.parse(line);
-                if (parsed?.[0]?.[2]) {
-                    return JSON.parse(parsed[0][2]);
+
+                for (let item of parsed) {
+                    if (!Array.isArray(item)) continue;
+
+                    for (let sub of item) {
+                        if (typeof sub === "string") {
+                            try {
+                                const inner = JSON.parse(sub);
+
+                                if (Array.isArray(inner) && inner[1]) {
+                                    return inner;
+                                }
+
+                            } catch {}
+                        }
+                    }
                 }
-            } catch (e) {}
+
+            } catch {}
         }
 
-        throw new Error("No valid JSON chunk found");
+        throw new Error("No valid JSON structure found (Gemini response changed)");
     }
 
     async getList() {
@@ -54,6 +69,9 @@ class GeminiHistory {
                 headers: this.headers,
                 timeout: 30000
             });
+
+            // 🧠 debug لو احتجت
+            // console.log("RAW RESPONSE:\n", response.data);
 
             const innerData = this.extractJson(response.data);
             const chats = innerData[1] || [];
