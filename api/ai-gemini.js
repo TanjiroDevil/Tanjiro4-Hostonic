@@ -1,106 +1,79 @@
 import axios from "axios";
 
-// --- الإعدادات (قم بتحديثها من المتصفح الخاص بك) ---
-const CONFIG = {
-    COOKIE: "ضع_هنا_الكوكيز_الكاملة_الخاصة_بك",
-    AT_TOKEN: "AJrheLWojVMEjovDxleJNawpH8IW:1775582776493", // استخرجه من طلب batchexecute
-    USER_AGENT: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"
-};
-
 class GeminiHistory {
     constructor() {
-        this.url = "https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=MaZiqc&source-path=%2Fapp";
+        // نستخدم نفس نمط الـ headers الذي نجح معك
+        this.baseUrl = "https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=MaZiqc&source-path=%2Fapp";
+        this.headers = {
+            "accept": "*/*",
+            "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36",
+            "cookie": "ضع_الكوكيز_هنا",
+            "x-same-domain": "1"
+        };
     }
 
-    async fetchList() {
-        // f.req المستخرج لجلب قائمة الـ Sidebar
-        const fReq = '[["MaZiqc","[13,null,[0,null,1]]",null,"generic"]]';
-        
-        // بناء البيانات بنمط URLSearchParams لضمان التوافق
-        const params = new URLSearchParams();
-        params.append('f.req', fReq);
-        params.append('at', CONFIG.AT_TOKEN);
+    async getList() {
+        const atToken = "AJrheLWojVMEjovDxleJNawpH8IW:1775582776493"; //[span_0](start_span)[span_0](end_span)
+        const fReq = '[[["MaZiqc","[13,null,[0,null,1]]",null,"generic"]]]'; //[span_1](start_span)[span_1](end_span)
+        const body = `f.req=${encodeURIComponent(fReq)}&at=${encodeURIComponent(atToken)}`;
 
         try {
-            const response = await axios.post(this.url, params.toString(), {
-                headers: {
-                    "accept": "*/*",
-                    "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
-                    "cookie": CONFIG.COOKIE,
-                    "user-agent": CONFIG.USER_AGENT,
-                    "x-same-domain": "1",
-                    "referer": "https://gemini.google.com/",
-                    "origin": "https://gemini.google.com"
-                },
-                timeout: 15000 // مهلة قصيرة لتجنب تعليق السيرفر (502)
+            const response = await axios.post(this.baseUrl, body, { 
+                headers: this.headers,
+                timeout: 20000 
             });
 
-            return this.parseResponse(response.data);
-        } catch (error) {
-            throw new Error(`Google Error: ${error.response?.status || error.message}`);
-        }
-    }
+            // استخراج البيانات كما هي في الـ Response الذي أرسلته[span_2](start_span)[span_2](end_span)
+            const cleanData = response.data.replace(/^\)\]\}'\s+\d+\s+/, '');
+            const parsed = JSON.parse(cleanData);
+            const innerData = JSON.parse(parsed[0][2]);
+            const chats = innerData[1] || [];
 
-    parseResponse(rawData) {
-        try {
-            // تنظيف النص من توقيع جوجل الأمني )]}'
-            // جوجل ترسل البيانات مقسمة بأسطر، نبحث عن السطر الذي يحتوي على المعرف MaZiqc
-            const lines = rawData.split('\n');
-            const targetLine = lines.find(line => line.includes("MaZiqc"));
-
-            if (!targetLine) return [];
-
-            // إزالة الأرقام التي تسبق المصفوفة (مثل 2042)
-            const cleanJson = targetLine.replace(/^\d+/, '').trim();
-            const parsedArray = JSON.parse(cleanJson);
-            
-            // البيانات الحقيقية مخزنة كـ String داخل المصفوفة في الموقع [0][2]
-            const innerData = JSON.parse(parsedArray[0][2]);
-            const conversations = innerData[1]; // مصفوفة المحادثات
-
-            if (!conversations) return [];
-
-            return conversations.map(chat => ({
-                id: chat[0],
-                title: chat[1],
-                timestamp: chat[5] ? chat[5][0] : null,
-                date: chat[5] ? new Date(chat[5][0] * 1000).toLocaleString('ar-YE') : "Unknown"
+            return chats.map(c => ({
+                id: c[0],
+                title: c[1],
+                timestamp: c[5] ? c[5][0] : null
             }));
-        } catch (e) {
-            console.error("Parsing Error:", e);
-            return [];
+        } catch (error) {
+            throw new Error(error.message);
         }
     }
 }
 
 export default async function handler(req, res) {
-    // إعدادات الـ CORS والـ Headers
-    const headers = {
+    const commonHeaders = {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Content-Type': 'application/json; charset=utf-8',
-        'X-Powered-By': 'Tanjiro-Scraper'
+        'X-Powered-By': 'Tanjiro-Engine'
     };
 
-    if (req.method === 'OPTIONS') {
-        return res.status(200).set(headers).end();
-    }
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+    };
+
+    if (req.method === 'OPTIONS') return sendResponse(200, { message: "ok" });
 
     try {
-        const scraper = new GeminiHistory();
-        const data = await scraper.fetchList();
+        const history = new GeminiHistory();
+        const output = await history.getList();
 
-        return res.status(200).set(headers).send(JSON.stringify({
-            status: true,
-            total: data.length,
-            result: data,
+        return sendResponse(200, {
+            status: "success",
+            result: output,
             dev: "Tanjiro ✨"
-        }, null, 4));
+        });
 
     } catch (error) {
-        return res.status(500).set(headers).send(JSON.stringify({
-            status: false,
+        return sendResponse(500, {
+            status: "error",
             message: error.message
-        }, null, 4));
+        });
     }
 }
