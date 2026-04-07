@@ -2,7 +2,7 @@ import axios from "axios";
 
 class GeminiHistory {
     constructor() {
-        // الرابط كامل مع كل الـ Parameters المذكورة في الـ cURL
+        // الرابط الكامل بالباراميترز الضرورية لمنع خطأ 400
         this.fullUrl = "https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=MaZiqc&source-path=%2Fapp&bl=boq_assistant-bard-web-server_20260331.03_p2&f.sid=-957462607703611797&hl=en&_reqid=573580&rt=c";
         
         this.headers = {
@@ -30,7 +30,8 @@ class GeminiHistory {
         };
     }
 
-        async getList() {
+    async getList() {
+        // البيانات المشفره تماماً كما في الـ cURL
         const postData = 'f.req=%5B%5B%5B%22MaZiqc%22%2C%22%5B13%2Cnull%2C%5B0%2Cnull%2C1%5D%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&at=AJrheLWojVMEjovDxleJNawpH8IW%3A1775582776493&';
 
         try {
@@ -41,16 +42,15 @@ class GeminiHistory {
 
             const rawData = response.data;
             
-            // --- التعديل السحري هنا ---
-            // نبحث عن السطر الذي يبدأ بـ [["wrb.fr","MaZiqc"
+            // استخدام Regex لاصطياد مصفوفة الرد "MaZiqc" حصراً وتجاهل الأرقام المحيطة بها
             const match = rawData.match(/\[\["wrb\.fr","MaZiqc"[\s\S]*?,"generic"\]\]/);
             
             if (!match) {
-                throw new Error("لم يتم العثور على مصفوفة البيانات في رد جوجل");
+                throw new Error("Could not find data array in Google response. Check if AT Token is still valid.");
             }
 
             const parsed = JSON.parse(match[0]);
-            const innerData = JSON.parse(parsed[2]); // استخراج البيانات من داخل MaZiqc
+            const innerData = JSON.parse(parsed[2]); 
             const chats = innerData[1] || [];
 
             return chats.map(c => ({
@@ -61,8 +61,7 @@ class GeminiHistory {
             }));
 
         } catch (error) {
-            // إذا فشل الـ JSON.parse سنطبع الجزء الذي فشل لنعرف السبب
-            throw new Error(`Parsing Failed: ${error.message}`);
+            throw new Error(`Scraper Error: ${error.message}`);
         }
     }
 }
@@ -72,9 +71,10 @@ export default async function handler(req, res) {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Content-Type': 'application/json; charset=utf-8',
-        'X-Powered-By': 'Tanjiro-Engine'
+        'X-Powered-By': 'Tanjiro-Scraper-V3'
     };
 
+    // دالة مساعدة لإرسال الرد
     const sendResponse = (statusCode, payload) => {
         const bodyString = JSON.stringify(payload, null, 4);
         if (res && typeof res.status === 'function') {
@@ -87,14 +87,14 @@ export default async function handler(req, res) {
     if (req.method === 'OPTIONS') return sendResponse(200, { message: "ok" });
 
     try {
-        const history = new GeminiHistory();
-        const output = await history.getList();
+        const scraper = new GeminiHistory();
+        const results = await scraper.getList();
 
         return sendResponse(200, {
             status: "success",
-            dev: "Tanjiro ✨",
-            total: output.length,
-            result: output
+            total: results.length,
+            result: results,
+            dev: "Tanjiro ✨"
         });
 
     } catch (error) {
