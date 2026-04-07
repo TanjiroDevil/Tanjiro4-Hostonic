@@ -2,7 +2,6 @@ import axios from "axios";
 
 class GeminiHistory {
     constructor() {
-        // الرابط الكامل بالباراميترز الضرورية لمنع خطأ 400
         this.fullUrl = "https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=MaZiqc&source-path=%2Fapp&bl=boq_assistant-bard-web-server_20260331.03_p2&f.sid=-957462607703611797&hl=en&_reqid=573580&rt=c";
         
         this.headers = {
@@ -39,40 +38,32 @@ class GeminiHistory {
                 timeout: 30000
             });
 
-            let rawData = response.data;
-
-            // 1. تنظيف الرد من أرقام الـ Chunking التي يرسلها جوجل (مثل 2040، 56، إلخ)
-            // نبحث عن أي نص يبدأ بـ [["wrb.fr" وينتهي بـ "generic"]]
-            const parts = rawData.split(/\n\d+\n/); // تقسيم النص بناءً على أرقام جوجل الفاصلة
-            let targetPart = parts.find(p => p.includes("MaZiqc"));
-
-            if (!targetPart) {
-                // محاولة أخيرة بـ Regex إذا فشل التقسيم
-                const match = rawData.match(/\[\["wrb\.fr"[\s\S]*?,"generic"\]\]/);
-                targetPart = match ? match[0] : null;
-            }
-
-            if (!targetPart) {
-                throw new Error("Raw Data format changed. Could not isolate MaZiqc array.");
-            }
-
-            // 2. تحويل الجزء المستخرج إلى JSON
-            const parsed = JSON.parse(targetPart);
+            // --- الطريقة البسيطة والفعالة (كما طلبت) ---
+            const data = response.data;
             
-            // 3. الدخول إلى مصفوفة البيانات (تأكد من المسار الصحيح للبيانات)
-            const innerDataRaw = parsed[2]; 
-            const innerData = JSON.parse(innerDataRaw);
+            // حذف أول سطر (التوقيع) وأي أسطر تحتوي على أرقام فقط (الـ Chunking)
+            const lines = data.split('\n');
+            const filteredData = lines
+                .filter(line => line.trim() && !/^\d+$/.test(line.trim()) && !line.startsWith(")]}'"))
+                .join('');
+
+            // الآن النص أصبح عبارة عن مصفوفات JSON متتالية، سنأخذ المصفوفة التي تحتوي MaZiqc
+            const match = filteredData.match(/\[\["wrb\.fr","MaZiqc"[\s\S]*?,"generic"\]\]/);
+            
+            if (!match) throw new Error("Format Mismatch");
+
+            const parsed = JSON.parse(match[0]);
+            const innerData = JSON.parse(parsed[2]);
             const chats = innerData[1] || [];
 
             return chats.map(c => ({
                 id: c[0],
                 title: c[1],
-                timestamp: c[5] ? c[5][0] : null,
-                timeHuman: c[5] ? new Date(c[5][0] * 1000).toLocaleString('ar-YE') : "غير معروف"
+                timestamp: c[5] ? c[5][0] : null
             }));
 
         } catch (error) {
-            throw new Error(`Extraction Failed: ${error.message}`);
+            throw new Error(`Simple Extraction Failed: ${error.message}`);
         }
     }
 }
@@ -82,10 +73,9 @@ export default async function handler(req, res) {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Content-Type': 'application/json; charset=utf-8',
-        'X-Powered-By': 'Tanjiro-Scraper-V3'
+        'X-Powered-By': 'Tanjiro-Engine'
     };
 
-    // دالة مساعدة لإرسال الرد
     const sendResponse = (statusCode, payload) => {
         const bodyString = JSON.stringify(payload, null, 4);
         if (res && typeof res.status === 'function') {
@@ -100,18 +90,8 @@ export default async function handler(req, res) {
     try {
         const scraper = new GeminiHistory();
         const results = await scraper.getList();
-
-        return sendResponse(200, {
-            status: "success",
-            total: results.length,
-            result: results,
-            dev: "Tanjiro ✨"
-        });
-
+        return sendResponse(200, { status: "success", result: results });
     } catch (error) {
-        return sendResponse(500, {
-            status: "error",
-            message: error.message
-        });
+        return sendResponse(500, { status: "error", message: error.message });
     }
 }
