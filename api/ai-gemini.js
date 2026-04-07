@@ -1,87 +1,91 @@
 import axios from "axios";
 
-class GeminiHistory {
-    constructor() {
-        this.fullUrl = "https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=MaZiqc&source-path=%2Fapp&bl=boq_assistant-bard-web-server_20260331.03_p2&f.sid=-957462607703611797&hl=en&_reqid=573580&rt=c";
-        
-        this.headers = {
-            'Host': 'gemini.google.com',
-            'Connection': 'keep-alive',
-            'sec-ch-ua-full-version-list': '"Chromium";v="146.0.7680.177", "Not-A.Brand";v="24.0.0.0"',
-            'sec-ch-ua-platform': '"Windows"',
-            'sec-ch-ua': '"Chromium";v="146", "Not-A.Brand";v="24"',
-            'X-Same-Domain': '1',
-            'sec-ch-ua-model': '"V2029"',
-            'sec-ch-ua-mobile': '?0',
-            'x-goog-ext-73010989-jspb': '[0]',
-            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-            'x-goog-ext-525001261-jspb': '[1,null,null,null,null,null,null,null,[4]]',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36',
-            'Accept': '*/*',
-            'Origin': 'https://gemini.google.com',
-            'X-Requested-With': 'mark.via.gp',
-            'Sec-Fetch-Site': 'same-origin',
-            'Sec-Fetch-Mode': 'cors',
-            'Sec-Fetch-Dest': 'empty',
-            'Referer': 'https://gemini.google.com/',
-            'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
-            'Cookie': '__Secure-BUCKET=CNgD; HSID=...'
-        };
+class GeminiAPI {
+  constructor() {
+    this.baseUrl = "https://us-central1-infinite-chain-295909.cloudfunctions.net/gemini-proxy-staging-v1";
+    this.headers = {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+    };
+  }
+
+  async getData(imageUrl) {
+    try {
+      const response = await axios.get(imageUrl.trim(), { 
+          responseType: "arraybuffer",
+          timeout: 25000 
+      });
+      // استخدام Buffer.from متوافق مع معظم بيئات Node.js
+      return {
+        inline_data: {
+          mime_type: response.headers["content-type"] || "image/jpeg",
+          data: Buffer.from(response.data, "binary").toString("base64"),
+        },
+      };
+    } catch (e) {
+      return null;
     }
+  }
 
-    // ✅ parser مضبوط حسب wrb.fr
-    extractJson(text) {
-        const cleaned = text.replace(/^\)\]\}'\n?/, '');
-        const lines = cleaned.split('\n').filter(Boolean);
-
-        for (let line of lines) {
-            try {
-                const parsed = JSON.parse(line);
-
-                // 🎯 استهداف الرد الصحيح
-                if (Array.isArray(parsed) && parsed[0]?.[0] === "wrb.fr") {
-                    const jsonString = parsed[0][2];
-                    const inner = JSON.parse(jsonString);
-
-                    return inner; // [null, token, chats]
-                }
-
-            } catch {}
+  async chat({ prompt, imageUrl = null }) {
+    const parts = [];
+    
+    if (imageUrl) {
+      const urls = Array.isArray(imageUrl) ? imageUrl : [imageUrl];
+      for (const url of urls) {
+        if (url) {
+          const imagePart = await this.getData(url);
+          if (imagePart) parts.push(imagePart);
         }
-
-        throw new Error("Failed to extract wrb.fr payload");
+      }
     }
 
-    async getList() {
-        const postData = 'f.req=%5B%5B%5B%22MaZiqc%22%2C%22%5B13%2Cnull%2C%5B0%2Cnull%2C1%5D%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&at=AJrheLWojVMEjovDxleJNawpH8IW%3A1775582776493&';
+    parts.push({ text: prompt });
+    const body = { contents: [{ parts }] };
 
-        try {
-            const response = await axios.post(this.fullUrl, postData, {
-                headers: this.headers,
-                timeout: 30000
-            });
-
-            const innerData = this.extractJson(response.data);
-
-            // 🔥 هنا التصحيح الحقيقي
-            const chats = innerData[2] || [];
-
-            return chats.map(c => ({
-                id: c[0],
-                title: c[1],
-                timestamp: c[5] ? c[5][0] : null,
-                timeHuman: c[5]
-                    ? new Date(c[5][0] * 1000).toLocaleString('ar-YE')
-                    : "غير معروف"
-            }));
-
-        } catch (error) {
-            throw new Error(`Execution Failed: ${error.message}`);
-        }
+    try {
+      const response = await axios.post(this.baseUrl, body, { 
+        headers: this.headers,
+        timeout: 30000 
+      });
+      return response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    } catch (error) {
+      throw new Error(error.message);
     }
+  }
 }
 
 export default async function handler(req, res) {
+    // 1. استخراج البيانات بطريقة مرنة (Vercel vs Netlify)
+    let body = {};
+    try {
+        if (req.body) {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        }
+    } catch (e) { body = {}; }
+
+    let prompt, imageUrl;
+    
+    if (req.query && (req.query.prompt || req.query.imageUrl)) {
+        prompt = req.query.prompt;
+        imageUrl = req.query.imageUrl;
+    } else {
+        try {
+            const fullUrl = req.url.startsWith('http') ? req.url : `http://localhost${req.url}`;
+            const urlObj = new URL(fullUrl);
+            prompt = urlObj.searchParams.get('prompt');
+            imageUrl = urlObj.searchParams.get('imageUrl');
+        } catch (e) {
+            prompt = null;
+            imageUrl = null;
+        }
+    }
+
+    // الأولوية للـ body إذا وجد (لطلبات POST)
+    prompt = prompt || body.prompt;
+    imageUrl = imageUrl || body.imageUrl;
+
     const commonHeaders = {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -89,6 +93,7 @@ export default async function handler(req, res) {
         'X-Powered-By': 'Tanjiro-Engine'
     };
 
+    // دالة الاستجابة الموحدة
     const sendResponse = (statusCode, payload) => {
         const bodyString = JSON.stringify(payload, null, 4);
 
@@ -97,26 +102,50 @@ export default async function handler(req, res) {
             return res.status(statusCode).send(bodyString);
         }
 
-        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+        return new Response(bodyString, {
+            status: statusCode,
+            headers: commonHeaders
+        });
     };
 
-    if (req.method === 'OPTIONS') return sendResponse(200, { message: "ok" });
+    // معالجة OPTIONS لطلبات CORS
+    if (req.method === 'OPTIONS') {
+        return sendResponse(200, { message: "ok" });
+    }
+
+    if (!prompt) {
+        return sendResponse(200, {
+            api: "Gemini AI Chat",
+            status: "Online 🙂✨",
+            dev: "Tanjiro ✨",
+            usage: {
+                example: "?prompt=مرحبا",
+                query: ["prompt", "imageUrl"]
+            }
+        });
+    }
 
     try {
-        const history = new GeminiHistory();
-        const output = await history.getList();
+        if (imageUrl && typeof imageUrl === "string" && imageUrl.includes(',')) {
+            imageUrl = imageUrl.split(',');
+        }
+
+        const gemini = new GeminiAPI();
+        const output = await gemini.chat({ prompt, imageUrl });
+
+        if (!output) throw new Error("لم يتم الحصول على استجابة من Gemini");
 
         return sendResponse(200, {
             status: "success",
-            dev: "Tanjiro ✨",
-            total: output.length,
-            result: output
+            response: output,
+            dev: "Tanjiro ✨"
         });
 
     } catch (error) {
+        const isImageError = imageUrl ? " (قد يكون السبب عدم دعم الصور في البروكسي)" : "";
         return sendResponse(500, {
             status: "error",
-            message: error.message
+            message: error.message + isImageError
         });
     }
 }
