@@ -31,7 +31,6 @@ class GeminiHistory {
     }
 
     async getList() {
-        // البيانات المشفره تماماً كما في الـ cURL
         const postData = 'f.req=%5B%5B%5B%22MaZiqc%22%2C%22%5B13%2Cnull%2C%5B0%2Cnull%2C1%5D%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&at=AJrheLWojVMEjovDxleJNawpH8IW%3A1775582776493&';
 
         try {
@@ -40,17 +39,29 @@ class GeminiHistory {
                 timeout: 30000
             });
 
-            const rawData = response.data;
-            
-            // استخدام Regex لاصطياد مصفوفة الرد "MaZiqc" حصراً وتجاهل الأرقام المحيطة بها
-            const match = rawData.match(/\[\["wrb\.fr","MaZiqc"[\s\S]*?,"generic"\]\]/);
-            
-            if (!match) {
-                throw new Error("Could not find data array in Google response. Check if AT Token is still valid.");
+            let rawData = response.data;
+
+            // 1. تنظيف الرد من أرقام الـ Chunking التي يرسلها جوجل (مثل 2040، 56، إلخ)
+            // نبحث عن أي نص يبدأ بـ [["wrb.fr" وينتهي بـ "generic"]]
+            const parts = rawData.split(/\n\d+\n/); // تقسيم النص بناءً على أرقام جوجل الفاصلة
+            let targetPart = parts.find(p => p.includes("MaZiqc"));
+
+            if (!targetPart) {
+                // محاولة أخيرة بـ Regex إذا فشل التقسيم
+                const match = rawData.match(/\[\["wrb\.fr"[\s\S]*?,"generic"\]\]/);
+                targetPart = match ? match[0] : null;
             }
 
-            const parsed = JSON.parse(match[0]);
-            const innerData = JSON.parse(parsed[2]); 
+            if (!targetPart) {
+                throw new Error("Raw Data format changed. Could not isolate MaZiqc array.");
+            }
+
+            // 2. تحويل الجزء المستخرج إلى JSON
+            const parsed = JSON.parse(targetPart);
+            
+            // 3. الدخول إلى مصفوفة البيانات (تأكد من المسار الصحيح للبيانات)
+            const innerDataRaw = parsed[2]; 
+            const innerData = JSON.parse(innerDataRaw);
             const chats = innerData[1] || [];
 
             return chats.map(c => ({
@@ -61,7 +72,7 @@ class GeminiHistory {
             }));
 
         } catch (error) {
-            throw new Error(`Scraper Error: ${error.message}`);
+            throw new Error(`Extraction Failed: ${error.message}`);
         }
     }
 }
