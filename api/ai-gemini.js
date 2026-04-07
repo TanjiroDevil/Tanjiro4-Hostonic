@@ -1,151 +1,106 @@
 import axios from "axios";
 
-class GeminiAPI {
-  constructor() {
-    this.baseUrl = "https://us-central1-infinite-chain-295909.cloudfunctions.net/gemini-proxy-staging-v1";
-    this.headers = {
-      "accept": "*/*",
-      "content-type": "application/json",
-      "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-    };
-  }
+// --- الإعدادات (قم بتحديثها من المتصفح الخاص بك) ---
+const CONFIG = {
+    COOKIE: "ضع_هنا_الكوكيز_الكاملة_الخاصة_بك",
+    AT_TOKEN: "AJrheLWojVMEjovDxleJNawpH8IW:1775582776493", // استخرجه من طلب batchexecute
+    USER_AGENT: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"
+};
 
-  async getData(imageUrl) {
-    try {
-      const response = await axios.get(imageUrl.trim(), { 
-          responseType: "arraybuffer",
-          timeout: 25000 
-      });
-      // استخدام Buffer.from متوافق مع معظم بيئات Node.js
-      return {
-        inline_data: {
-          mime_type: response.headers["content-type"] || "image/jpeg",
-          data: Buffer.from(response.data, "binary").toString("base64"),
-        },
-      };
-    } catch (e) {
-      return null;
+class GeminiHistory {
+    constructor() {
+        this.url = "https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=MaZiqc&source-path=%2Fapp";
     }
-  }
 
-  async chat({ prompt, imageUrl = null }) {
-    const parts = [];
-    
-    if (imageUrl) {
-      const urls = Array.isArray(imageUrl) ? imageUrl : [imageUrl];
-      for (const url of urls) {
-        if (url) {
-          const imagePart = await this.getData(url);
-          if (imagePart) parts.push(imagePart);
+    async fetchList() {
+        // f.req المستخرج لجلب قائمة الـ Sidebar
+        const fReq = '[["MaZiqc","[13,null,[0,null,1]]",null,"generic"]]';
+        
+        // بناء البيانات بنمط URLSearchParams لضمان التوافق
+        const params = new URLSearchParams();
+        params.append('f.req', fReq);
+        params.append('at', CONFIG.AT_TOKEN);
+
+        try {
+            const response = await axios.post(this.url, params.toString(), {
+                headers: {
+                    "accept": "*/*",
+                    "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+                    "cookie": CONFIG.COOKIE,
+                    "user-agent": CONFIG.USER_AGENT,
+                    "x-same-domain": "1",
+                    "referer": "https://gemini.google.com/",
+                    "origin": "https://gemini.google.com"
+                },
+                timeout: 15000 // مهلة قصيرة لتجنب تعليق السيرفر (502)
+            });
+
+            return this.parseResponse(response.data);
+        } catch (error) {
+            throw new Error(`Google Error: ${error.response?.status || error.message}`);
         }
-      }
     }
 
-    parts.push({ text: prompt });
-    const body = { contents: [{ parts }] };
+    parseResponse(rawData) {
+        try {
+            // تنظيف النص من توقيع جوجل الأمني )]}'
+            // جوجل ترسل البيانات مقسمة بأسطر، نبحث عن السطر الذي يحتوي على المعرف MaZiqc
+            const lines = rawData.split('\n');
+            const targetLine = lines.find(line => line.includes("MaZiqc"));
 
-    try {
-      const response = await axios.post(this.baseUrl, body, { 
-        headers: this.headers,
-        timeout: 30000 
-      });
-      return response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    } catch (error) {
-      throw new Error(error.message);
+            if (!targetLine) return [];
+
+            // إزالة الأرقام التي تسبق المصفوفة (مثل 2042)
+            const cleanJson = targetLine.replace(/^\d+/, '').trim();
+            const parsedArray = JSON.parse(cleanJson);
+            
+            // البيانات الحقيقية مخزنة كـ String داخل المصفوفة في الموقع [0][2]
+            const innerData = JSON.parse(parsedArray[0][2]);
+            const conversations = innerData[1]; // مصفوفة المحادثات
+
+            if (!conversations) return [];
+
+            return conversations.map(chat => ({
+                id: chat[0],
+                title: chat[1],
+                timestamp: chat[5] ? chat[5][0] : null,
+                date: chat[5] ? new Date(chat[5][0] * 1000).toLocaleString('ar-YE') : "Unknown"
+            }));
+        } catch (e) {
+            console.error("Parsing Error:", e);
+            return [];
+        }
     }
-  }
 }
 
 export default async function handler(req, res) {
-    // 1. استخراج البيانات بطريقة مرنة (Vercel vs Netlify)
-    let body = {};
-    try {
-        if (req.body) {
-            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-        }
-    } catch (e) { body = {}; }
-
-    let prompt, imageUrl;
-    
-    if (req.query && (req.query.prompt || req.query.imageUrl)) {
-        prompt = req.query.prompt;
-        imageUrl = req.query.imageUrl;
-    } else {
-        try {
-            const fullUrl = req.url.startsWith('http') ? req.url : `http://localhost${req.url}`;
-            const urlObj = new URL(fullUrl);
-            prompt = urlObj.searchParams.get('prompt');
-            imageUrl = urlObj.searchParams.get('imageUrl');
-        } catch (e) {
-            prompt = null;
-            imageUrl = null;
-        }
-    }
-
-    // الأولوية للـ body إذا وجد (لطلبات POST)
-    prompt = prompt || body.prompt;
-    imageUrl = imageUrl || body.imageUrl;
-
-    const commonHeaders = {
+    // إعدادات الـ CORS والـ Headers
+    const headers = {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
         'Content-Type': 'application/json; charset=utf-8',
-        'X-Powered-By': 'Tanjiro-Engine'
+        'X-Powered-By': 'Tanjiro-Scraper'
     };
 
-    // دالة الاستجابة الموحدة
-    const sendResponse = (statusCode, payload) => {
-        const bodyString = JSON.stringify(payload, null, 4);
-
-        if (res && typeof res.status === 'function') {
-            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
-            return res.status(statusCode).send(bodyString);
-        }
-
-        return new Response(bodyString, {
-            status: statusCode,
-            headers: commonHeaders
-        });
-    };
-
-    // معالجة OPTIONS لطلبات CORS
     if (req.method === 'OPTIONS') {
-        return sendResponse(200, { message: "ok" });
-    }
-
-    if (!prompt) {
-        return sendResponse(200, {
-            api: "Gemini AI Chat",
-            status: "Online 🙂✨",
-            dev: "Tanjiro ✨",
-            usage: {
-                example: "?prompt=مرحبا",
-                query: ["prompt", "imageUrl"]
-            }
-        });
+        return res.status(200).set(headers).end();
     }
 
     try {
-        if (imageUrl && typeof imageUrl === "string" && imageUrl.includes(',')) {
-            imageUrl = imageUrl.split(',');
-        }
+        const scraper = new GeminiHistory();
+        const data = await scraper.fetchList();
 
-        const gemini = new GeminiAPI();
-        const output = await gemini.chat({ prompt, imageUrl });
-
-        if (!output) throw new Error("لم يتم الحصول على استجابة من Gemini");
-
-        return sendResponse(200, {
-            status: "success",
-            response: output,
+        return res.status(200).set(headers).send(JSON.stringify({
+            status: true,
+            total: data.length,
+            result: data,
             dev: "Tanjiro ✨"
-        });
+        }, null, 4));
 
     } catch (error) {
-        const isImageError = imageUrl ? " (قد يكون السبب عدم دعم الصور في البروكسي)" : "";
-        return sendResponse(500, {
-            status: "error",
-            message: error.message + isImageError
-        });
+        return res.status(500).set(headers).send(JSON.stringify({
+            status: false,
+            message: error.message
+        }, null, 4));
     }
 }
