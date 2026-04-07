@@ -29,7 +29,7 @@ class GeminiHistory {
         };
     }
 
-    // 🔥 parser ديناميكي قوي يتحمل تغييرات Gemini
+    // ✅ parser مضبوط حسب wrb.fr
     extractJson(text) {
         const cleaned = text.replace(/^\)\]\}'\n?/, '');
         const lines = cleaned.split('\n').filter(Boolean);
@@ -38,27 +38,18 @@ class GeminiHistory {
             try {
                 const parsed = JSON.parse(line);
 
-                for (let item of parsed) {
-                    if (!Array.isArray(item)) continue;
+                // 🎯 استهداف الرد الصحيح
+                if (Array.isArray(parsed) && parsed[0]?.[0] === "wrb.fr") {
+                    const jsonString = parsed[0][2];
+                    const inner = JSON.parse(jsonString);
 
-                    for (let sub of item) {
-                        if (typeof sub === "string") {
-                            try {
-                                const inner = JSON.parse(sub);
-
-                                if (Array.isArray(inner) && inner[1]) {
-                                    return inner;
-                                }
-
-                            } catch {}
-                        }
-                    }
+                    return inner; // [null, token, chats]
                 }
 
             } catch {}
         }
 
-        throw new Error("No valid JSON structure found (Gemini response changed)");
+        throw new Error("Failed to extract wrb.fr payload");
     }
 
     async getList() {
@@ -70,11 +61,10 @@ class GeminiHistory {
                 timeout: 30000
             });
 
-            // 🧠 debug لو احتجت
-            // console.log("RAW RESPONSE:\n", response.data);
-
             const innerData = this.extractJson(response.data);
-            const chats = innerData[1] || [];
+
+            // 🔥 هنا التصحيح الحقيقي
+            const chats = innerData[2] || [];
 
             return chats.map(c => ({
                 id: c[0],
