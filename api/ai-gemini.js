@@ -30,8 +30,7 @@ class GeminiHistory {
         };
     }
 
-    async getList() {
-        // البيانات كما هي في الـ cURL
+        async getList() {
         const postData = 'f.req=%5B%5B%5B%22MaZiqc%22%2C%22%5B13%2Cnull%2C%5B0%2Cnull%2C1%5D%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&at=AJrheLWojVMEjovDxleJNawpH8IW%3A1775582776493&';
 
         try {
@@ -40,9 +39,18 @@ class GeminiHistory {
                 timeout: 30000
             });
 
-            const cleanData = response.data.replace(/^\)\]\}'\s+\d+\s+/, '');
-            const parsed = JSON.parse(cleanData);
-            const innerData = JSON.parse(parsed[0][2]);
+            const rawData = response.data;
+            
+            // --- التعديل السحري هنا ---
+            // نبحث عن السطر الذي يبدأ بـ [["wrb.fr","MaZiqc"
+            const match = rawData.match(/\[\["wrb\.fr","MaZiqc"[\s\S]*?,"generic"\]\]/);
+            
+            if (!match) {
+                throw new Error("لم يتم العثور على مصفوفة البيانات في رد جوجل");
+            }
+
+            const parsed = JSON.parse(match[0]);
+            const innerData = JSON.parse(parsed[2]); // استخراج البيانات من داخل MaZiqc
             const chats = innerData[1] || [];
 
             return chats.map(c => ({
@@ -51,8 +59,10 @@ class GeminiHistory {
                 timestamp: c[5] ? c[5][0] : null,
                 timeHuman: c[5] ? new Date(c[5][0] * 1000).toLocaleString('ar-YE') : "غير معروف"
             }));
+
         } catch (error) {
-            throw new Error(`Execution Failed: ${error.message}`);
+            // إذا فشل الـ JSON.parse سنطبع الجزء الذي فشل لنعرف السبب
+            throw new Error(`Parsing Failed: ${error.message}`);
         }
     }
 }
