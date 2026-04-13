@@ -1,40 +1,27 @@
-import axios from 'axios';
+import axios from "axios";
 
 /**
- * PSPScraper Class - التنظيم المنطقي للسكرابر
- * صمم بواسطة Tanjiro-Engine
+ * PSPScraper Logic - Tanjiro-Engine
  */
 class PSPScraper {
     constructor() {
         this.baseUrl = 'https://cdromance.org';
         this.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9',
             'X-Requested-With': 'mark.via.gp',
-            'Sec-Fetch-Dest': 'document',
-            'Sec-Fetch-Mode': 'navigate',
-            'Sec-Fetch-Site': 'none',
-            'Upgrade-Insecure-Requests': '1'
+            'Accept-Language': 'en-US,en;q=0.9',
         };
     }
 
-    /**
-     * وظيفة البحث عن الألعاب
-     * @param {string} query - اسم اللعبة
-     */
     async searchGames(query) {
         try {
             const response = await axios.get(`${this.baseUrl}/`, {
                 params: { s: query, platform: 'psp' },
                 headers: this.headers,
-                timeout: 10000 // تجنب تعليق Vercel
+                timeout: 8000
             });
-
             const html = response.data;
             const results = [];
-
-            // استخراج النتائج باستخدام Regex لضمان السرعة في بيئة Serverless
             const itemRegex = /<div class="results-item">[\s\S]*?<a href="(https:\/\/cdromance\.org\/psp\/[^"]+)"[\s\S]*?src="([^"]+)"[\s\S]*?class="results-title">([^<]+)<\/h2>/g;
             
             let match;
@@ -45,98 +32,114 @@ class PSPScraper {
                     thumbnail: match[2]
                 });
             }
-
             return { success: true, count: results.length, results };
-        } catch (error) {
-            throw new Error(`فشل البحث: الموقع المستهدف قد يكون غير متاح أو قام بتغيير هيكليته.`);
-        }
+        } catch (e) { throw new Error("فشل الوصول للموقع المستهدف أثناء البحث."); }
     }
 
-    /**
-     * استخراج تفاصيل اللعبة ورابط التحميل
-     * @param {string} gameUrl - رابط صفحة اللعبة
-     */
     async getGameDetails(gameUrl) {
         try {
-            const response = await axios.get(gameUrl, { 
-                headers: this.headers,
-                timeout: 10000 
-            });
+            const response = await axios.get(gameUrl, { headers: this.headers, timeout: 8000 });
             const html = response.data;
 
-            // استخراج الوصف والصورة الأساسية
-            const titleMatch = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
-            const descMatch = html.match(/<div class="entry-content">[\s\S]*?<p>([\s\S]*?)<\/p>/);
-            const imgMatch = html.match(/<div class="post-thumbnail">[\s\S]*?src="([^"]+)"/);
+            const title = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1]?.trim() || "Unknown";
+            const description = (html.match(/<div class="entry-content">[\s\S]*?<p>([\s\S]*?)<\/p>/) || [])[1]?.replace(/<[^>]*>?/gm, '').trim() || "";
+            const imgUrl = (html.match(/<div class="post-thumbnail">[\s\S]*?src="([^"]+)"/) || [])[1];
             
-            // استخراج رابط التحميل (محاكاة الطلب الثاني من ملف request (2).txt)
-            // ملاحظة: الرابط في الموقع غالباً ما يكون مشفراً بـ Key يتغير، سنحاول استخراجه
+            // استخراج رابط التحميل بناءً على الهيكلية في request (2).txt
             const dlMatch = html.match(/href="(https:\/\/dl[^"]+download\.php\?[^"]+)"/);
 
-            let base64Img = null;
-            if (imgMatch && imgMatch[1]) {
+            let base64Img = imgUrl;
+            if (imgUrl) {
                 try {
-                    const imgRes = await axios.get(imgMatch[1], { responseType: 'arraybuffer' });
+                    const imgRes = await axios.get(imgUrl, { responseType: 'arraybuffer' });
                     base64Img = `data:image/jpeg;base64,${Buffer.from(imgRes.data).toString('base64')}`;
-                } catch (e) { base64Img = imgMatch[1]; }
+                } catch (e) { /* fallback to original url */ }
             }
 
             return {
                 success: true,
                 data: {
-                    title: titleMatch ? titleMatch[1].trim() : "Unknown",
-                    description: descMatch ? descMatch[1].replace(/<[^>]*>?/gm, '').trim() : "No description",
+                    title,
+                    description,
                     image: base64Img,
                     downloadUrl: dlMatch ? dlMatch[1] : "Download link not found"
                 }
             };
-        } catch (error) {
-            throw new Error(`فشل استخراج البيانات: ${error.message}`);
-        }
+        } catch (e) { throw new Error("فشل استخراج بيانات اللعبة."); }
     }
 }
 
 const scraper = new PSPScraper();
 
 /**
- * Vercel Handler
+ * التوافقية الشاملة لـ Vercel و Netlify
  */
 export default async function handler(req, res) {
-    // إعدادات CORS و Header المحرك
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
+    // 1. معالجة المدخلات (QueryParams & Body)
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
+    }
 
-    const inputs = { ...req.query, ...req.body };
-    const { q, url } = inputs;
+    let body = {};
+    if (req.body) {
+        try {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
+
+    const q = queryParams.q || body.q;
+    const url = queryParams.url || body.url;
+
+    // 2. إعدادات الترويسات (Headers)
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
+    };
+
+    // 3. دالة الاستجابة الموحدة (Universal Response)
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        if (res && typeof res.status === 'function' && typeof res.send === 'function') {
+            // نظام Vercel / Express
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        // نظام Netlify Edge / Standard Web API
+        return new Response(bodyString, { 
+            status: statusCode, 
+            headers: commonHeaders 
+        });
+    };
+
+    // 4. معالجة الطلب
+    if (!q && !url) {
+        return sendResponse(200, {
+            status: "online",
+            engine: "Tanjiro-Engine",
+            usage: {
+                search: "?q=naruto",
+                details: "?url=GAME_URL"
+            }
+        });
+    }
 
     try {
-        if (!q && !url) {
-            return res.status(200).send(JSON.stringify({
-                status: "online",
-                engine: "Tanjiro-Engine",
-                author: "Tanjiro",
-                endpoints: {
-                    search: "/api/pspdl?q={game_name}",
-                    details: "/api/pspdl?url={game_page_url}"
-                }
-            }, null, 4));
-        }
-
         let result;
         if (q) {
             result = await scraper.searchGames(q);
         } else if (url) {
             result = await scraper.getGameDetails(url);
         }
-
-        return res.status(200).send(JSON.stringify(result, null, 4));
-
+        return sendResponse(200, result);
     } catch (error) {
-        return res.status(500).send(JSON.stringify({
-            success: false,
-            message: error.message,
-            developer_note: "تأكد من صحة الرابط أو المحاولة لاحقاً"
-        }, null, 4));
+        return sendResponse(500, { success: false, error: error.message });
     }
 }
