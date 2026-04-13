@@ -1,14 +1,10 @@
 import axios from "axios";
 
-/**
- * PSPScraper Logic - Tanjiro-Engine
- * محاكاة كاملة لطلبات cURL الناجحة
- */
 class PSPScraper {
     constructor() {
         this.baseUrl = 'https://cdromance.org';
-        // الترويسات كما وردت في الـ cURL تماماً
-        this.commonHeaders = {
+        // ترويسات الـ cURL الخام (Raw) بدون أي حرف إضافي
+        this.rawHeaders = {
             'Host': 'cdromance.org',
             'Connection': 'keep-alive',
             'sec-ch-ua': '"Chromium";v="146", "Not-A.Brand";v="24"',
@@ -23,6 +19,7 @@ class PSPScraper {
             'Sec-Fetch-Mode': 'navigate',
             'Sec-Fetch-User': '?1',
             'Sec-Fetch-Dest': 'document',
+            'Accept-Encoding': 'gzip, deflate, br, zstd',
             'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
             'Cookie': 'theme=light; PHPSESSID=c845e6a83c4e6d375a6cfc10990c14d6; downloaded-27515=1; downloaded-279245=1; downloaded-7867=1; downloaded-171967=1'
         };
@@ -30,50 +27,64 @@ class PSPScraper {
 
     async searchGames(query) {
         try {
-            const searchUrl = `${this.baseUrl}/?s=${encodeURIComponent(query)}&platform=psp`;
+            // محاكاة الرابط تماماً كما في cURL
+            const searchUrl = `${this.baseUrl}/?s=${query}&platform=psp`;
+            
             const response = await axios.get(searchUrl, {
                 headers: {
-                    ...this.commonHeaders,
-                    'Referer': `https://cdromance.org/?s=${encodeURIComponent(query)}&platform=psp&sorted=`
+                    ...this.rawHeaders,
+                    'Referer': `https://cdromance.org/?s=${query}&platform=psp&sorted=`
                 },
+                // إلغاء ضغط البيانات يدوياً إذا لزم الأمر لضمان عدم تلف الـ HTML
+                responseEncoding: 'utf8',
                 timeout: 15000
             });
 
             const html = response.data;
             const results = [];
             
-            // Regex مرن لاستخراج البيانات من الهيكل المحدث للموقع
-            const regex = /<a href="(https:\/\/cdromance\.org\/psp\/[^"]+)"[^>]*>.*?<img.*?src="([^"]+)".*?class="results-title">([^<]+)/gs;
+            // Regex فائق المرونة: يبحث عن الرابط أولاً ثم يبحث عما يليه من صورة وعنوان
+            // هذا النمط يتجاوز أي تغيير في ترتيب الـ attributes داخل التاج
+            const itemRegex = /<a href="(https:\/\/cdromance\.org\/psp\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
             let match;
-            while ((match = regex.exec(html)) !== null) {
-                results.push({
-                    title: match[3].trim(),
-                    url: match[1],
-                    thumbnail: match[2]
-                });
+
+            while ((match = itemRegex.exec(html)) !== null) {
+                const link = match[1];
+                const innerHtml = match[2];
+                
+                // استخراج العنوان والصورة من داخل بلوك الـ <a>
+                const titleMatch = innerHtml.match(/class="results-title">([^<]+)/);
+                const imgMatch = innerHtml.match(/src="([^"]+)"/);
+
+                if (titleMatch) {
+                    results.push({
+                        title: titleMatch[1].trim(),
+                        url: link,
+                        thumbnail: imgMatch ? imgMatch[1] : ""
+                    });
+                }
             }
 
-            return { success: true, count: results.length, results };
+            return { 
+                success: true, 
+                count: results.length, 
+                results: results 
+            };
         } catch (e) {
-            throw new Error(`Search failed: ${e.message}`);
+            throw new Error(`خطأ في السكراب: ${e.message}`);
         }
     }
 
     async getGameDetails(gameUrl) {
         try {
             const response = await axios.get(gameUrl, {
-                headers: {
-                    ...this.commonHeaders,
-                    'Referer': 'https://cdromance.org/'
-                },
+                headers: { ...this.rawHeaders, 'Referer': 'https://cdromance.org/' },
                 timeout: 15000
             });
-
             const html = response.data;
+            
             const title = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1]?.replace(/<[^>]*>?/gm, '').trim() || "Unknown";
             const imgUrl = (html.match(/<div class="post-thumbnail">[\s\S]*?src="([^"]+)"/) || [])[1];
-            
-            // استخراج رابط التحميل والـ Key من الصفحة (محاكاة cURL 2)
             const dlMatch = html.match(/href="(https:\/\/dl[^"]+download\.php\?[^"]+)"/i);
 
             let base64Img = imgUrl;
@@ -81,7 +92,7 @@ class PSPScraper {
                 try {
                     const imgRes = await axios.get(imgUrl, { responseType: 'arraybuffer' });
                     base64Img = `data:image/jpeg;base64,${Buffer.from(imgRes.data).toString('base64')}`;
-                } catch (e) { /* fallback */ }
+                } catch (e) {}
             }
 
             return {
@@ -89,21 +100,18 @@ class PSPScraper {
                 data: {
                     title,
                     image: base64Img,
-                    downloadUrl: dlMatch ? dlMatch[1] : "Download link not found"
+                    downloadUrl: dlMatch ? dlMatch[1] : "Link not found"
                 }
             };
         } catch (e) {
-            throw new Error(`Details failed: ${e.message}`);
+            throw new Error(`خطأ في جلب التفاصيل: ${e.message}`);
         }
     }
 }
 
 const scraper = new PSPScraper();
 
-/**
- * دالة الـ Handler المتوافقة (Vercel & Netlify)
- * ممنوع تعديل هذا الهيكل لضمان الاستقرار
- */
+// الهيكل الثابت للتوافقية (Vercel & Netlify) كما طلبت
 export default async function handler(req, res) {
     const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
     const q = req.query?.q || urlObj.searchParams.get('q');
@@ -130,7 +138,7 @@ export default async function handler(req, res) {
     try {
         if (!q && !gameUrl) {
             return sendResponse(200, {
-                status: "Active",
+                status: "Ready",
                 engine: "Tanjiro-Engine",
                 usage: { search: "?q=naruto", details: "?url=link" }
             });
@@ -138,7 +146,6 @@ export default async function handler(req, res) {
 
         const result = q ? await scraper.searchGames(q) : await scraper.getGameDetails(gameUrl);
         return sendResponse(200, result);
-
     } catch (error) {
         return sendResponse(500, { success: false, error: error.message });
     }
