@@ -1,6 +1,5 @@
 // api/pspdl.js
-import { NextRequest, NextResponse } from 'next/server';
-import axios from 'axios';
+import axios from "axios";
 import { parse } from 'node-html-parser';
 
 class PSPScraper {
@@ -41,22 +40,21 @@ class PSPScraper {
 
       const root = parse(response.data);
       
-      // استخراج نتائج البحث
       const games = [];
-      const gameElements = root.querySelectorAll('.post-item, .search-result-item, [class*="game"], [class*="post"]');
+      const gameElements = root.querySelectorAll('.post-item, .search-result-item, [class*="game"], [class*="post"], article');
       
       for (const element of gameElements) {
-        const titleElement = element.querySelector('h2 a, h3 a, .title a, [class*="title"] a');
+        const titleElement = element.querySelector('h2 a, h3 a, .title a, [class*="title"] a, a');
         const linkElement = element.querySelector('a');
         const imageElement = element.querySelector('img');
-        const descElement = element.querySelector('.desc, .description, p');
+        const descElement = element.querySelector('.desc, .description, p, .excerpt');
 
         if (titleElement && linkElement) {
           const game = {
-            title: titleElement.text.trim() || 'N/A',
+            title: titleElement.text.trim() || titleElement.getAttribute('title') || 'N/A',
             url: linkElement.getAttribute('href') || '',
-            image: imageElement ? imageElement.getAttribute('src') || imageElement.getAttribute('data-src') : null,
-            description: descElement ? descElement.text.trim() : 'No description available'
+            image: imageElement ? (imageElement.getAttribute('src') || imageElement.getAttribute('data-src')) : null,
+            description: descElement ? descElement.text.trim().substring(0, 200) : 'No description available'
           };
           
           if (game.title !== 'N/A' && game.url) {
@@ -69,7 +67,7 @@ class PSPScraper {
         success: true,
         query: query,
         total_results: games.length,
-        games: games.slice(0, 20) // حد أقصى 20 نتيجة
+        games: games.slice(0, 20)
       };
 
     } catch (error) {
@@ -95,12 +93,10 @@ class PSPScraper {
 
       const root = parse(response.data);
       
-      // استخراج تفاصيل اللعبة
       const title = root.querySelector('h1, .title, [class*="title"]')?.text.trim() || 'N/A';
-      const description = root.querySelector('.desc, .description, .game-info p')?.text.trim() || 'No description';
+      const description = root.querySelector('.desc, .description, .game-info p, .entry-content p')?.text.trim() || 'No description';
       
-      // البحث عن رابط التحميل
-      const downloadLinks = root.querySelectorAll('a[href*="download.php"], a[href*="dl"], [class*="download"] a');
+      const downloadLinks = root.querySelectorAll('a[href*="download.php"], a[href*="dl"], [class*="download"] a, .download-btn a');
       let downloadUrl = null;
       
       for (const link of downloadLinks) {
@@ -111,14 +107,13 @@ class PSPScraper {
         }
       }
 
-      // صورة اللعبة
-      const imageElement = root.querySelector('img[src*="cover"], .cover img, .game-image img');
+      const imageElement = root.querySelector('img[src*="cover"], .cover img, .game-image img, .wp-post-image');
       const image = imageElement ? imageElement.getAttribute('src') : null;
 
       return {
         success: true,
         title,
-        description,
+        description: description.substring(0, 500),
         image,
         download_url: downloadUrl || null,
         platform: 'PSP'
@@ -137,122 +132,118 @@ class PSPScraper {
 
 const scraper = new PSPScraper();
 
-export async function GET(request) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const query = searchParams.get('q') || searchParams.get('search');
-    const gameUrl = searchParams.get('url') || searchParams.get('game');
-
-    // صفحة المعلومات إذا لم يكن هناك مدخلات
-    if (!query && !gameUrl) {
-      return NextResponse.json({
-        status: 'active',
-        name: 'PSP Games Scraper API',
-        version: '1.0.0',
-        powered_by: 'Tanjiro-Engine',
-        endpoints: {
-          search: '/api/pspdl?q=naruto',
-          details: '/api/pspdl?url=https://cdromance.org/game-url'
-        },
-        example: {
-          search: '/api/pspdl?q=naruto',
-          details: '/api/pspdl?url=https://cdromance.org/naruto-game'
-        }
-      }, {
-        headers: getResponseHeaders()
-      });
+export default async function handler(req, res) {
+  // --- منطق التوافقية الشامل لـ Vercel + Netlify ---
+  let queryParams = {};
+  if (req.query) {
+    queryParams = req.query;
+  } else if (req.url) {
+    try {
+      const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+      queryParams = Object.fromEntries(urlObj.searchParams.entries());
+    } catch (e) { 
+      queryParams = {}; 
     }
-
-    // عملية البحث
-    if (query) {
-      const result = await scraper.searchGames(query);
-      return NextResponse.json(result, {
-        headers: getResponseHeaders()
-      });
-    }
-
-    // تفاصيل اللعبة
-    if (gameUrl) {
-      const result = await scraper.getGameDetails(gameUrl);
-      return NextResponse.json(result, {
-        headers: getResponseHeaders()
-      });
-    }
-
-    return NextResponse.json({
-      success: false,
-      error: 'Missing parameters. Use ?q=query for search or ?url=game_url for details'
-    }, {
-      headers: getResponseHeaders()
-    });
-
-  } catch (error) {
-    console.error('API Error:', error);
-    return NextResponse.json({
-      success: false,
-      error: 'Internal server error',
-      details: process.env.NODE_ENV === 'development' ? error.message : 'Something went wrong'
-    }, {
-      status: 500,
-      headers: getResponseHeaders()
-    });
   }
-}
 
-export async function POST(request) {
-  try {
-    const body = await request.json();
-    const query = body.q || body.search;
-    const gameUrl = body.url || body.game;
-
-    if (!query && !gameUrl) {
-      return NextResponse.json({
-        success: false,
-        error: 'Missing parameters in request body'
-      }, {
-        headers: getResponseHeaders()
-      });
+  let body = {};
+  if (req.body) {
+    try {
+      body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    } catch (e) { 
+      body = {}; 
     }
-
-    if (query) {
-      const result = await scraper.searchGames(query);
-      return NextResponse.json(result, {
-        headers: getResponseHeaders()
-      });
-    }
-
-    if (gameUrl) {
-      const result = await scraper.getGameDetails(gameUrl);
-      return NextResponse.json(result, {
-        headers: getResponseHeaders()
-      });
-    }
-
-  } catch (error) {
-    console.error('POST Error:', error);
-    return NextResponse.json({
-      success: false,
-      error: 'Invalid request body'
-    }, {
-      status: 400,
-      headers: getResponseHeaders()
-    });
   }
-}
 
-function getResponseHeaders() {
-  return {
+  const query = queryParams.q || queryParams.search || body.q || body.search;
+  const gameUrl = queryParams.url || queryParams.game || body.url || body.game;
+
+  const commonHeaders = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'X-Powered-By': 'Tanjiro-Engine',
+    'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'public, max-age=3600'
   };
-}
 
-// Handle preflight requests
-export async function OPTIONS() {
-  return new NextResponse(null, {
-    headers: getResponseHeaders()
-  });
+  const sendResponse = (statusCode, payload) => {
+    const bodyString = JSON.stringify(payload, null, 4);
+    
+    // Vercel/Netlify Response API
+    if (typeof Response !== 'undefined') {
+      return new Response(bodyString, { 
+        status: statusCode, 
+        headers: commonHeaders 
+      });
+    }
+    
+    // Express.js / Traditional API
+    if (res && typeof res.status === 'function') {
+      Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+      res.status(statusCode).send(bodyString);
+      return;
+    }
+    
+    // Fallback
+    return {
+      statusCode,
+      headers: commonHeaders,
+      body: bodyString
+    };
+  };
+
+  // Handle preflight
+  if (req.method === 'OPTIONS') {
+    return sendResponse(200, {});
+  }
+
+  // صفحة المعلومات
+  if (!query && !gameUrl) {
+    return sendResponse(200, { 
+      status: 'active ✅',
+      name: 'PSP Games Scraper API',
+      version: '2.0.0',
+      powered_by: 'Tanjiro-Engine',
+      endpoints: {
+        search: '?q=naruto',
+        details: '?url=https://cdromance.org/game-url'
+      },
+      example: {
+        search: '/api/pspdl?q=naruto',
+        details: '/api/pspdl?url=https://cdromance.org/naruto-game'
+      },
+      developer: 'Tanjiro ✨'
+    });
+  }
+
+  try {
+    let result;
+    
+    if (query) {
+      result = await scraper.searchGames(query);
+    } else if (gameUrl) {
+      result = await scraper.getGameDetails(gameUrl);
+    } else {
+      return sendResponse(400, {
+        success: false,
+        error: 'Missing parameters. Use ?q=query for search or ?url=game_url for details'
+      });
+    }
+
+    return sendResponse(200, { 
+      status: 'success', 
+      ...result,
+      timestamp: new Date().toISOString(),
+      dev: 'Tanjiro ✨'
+    });
+
+  } catch (error) {
+    console.error('API Error:', error);
+    return sendResponse(500, {
+      success: false,
+      error: 'Internal server error',
+      details: process.env.NODE_ENV === 'development' ? error.message : 'Something went wrong'
+    });
+  }
 }
