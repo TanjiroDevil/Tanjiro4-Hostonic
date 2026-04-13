@@ -22,6 +22,7 @@
     "react-firebase-hooks": "^5.1.1",
     "date-fns": "^3.3.1",
     "axios": "^1.6.0",
+    "playwright": "^1.42.0",
     "qs": "^6.11.0",
     "cheerio": "github:Tiooxy/cheerio"
   },
