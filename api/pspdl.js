@@ -5,7 +5,7 @@ class VimmScraper {
     constructor() {
         this.baseUrl = 'https://vimm.net';
         this.dlUrl = 'https://dl3.vimm.net';
-        // الترويسات كما طلبت بدقة لضمان الاستقرار
+        // الترويسات الصارمة كما زودتني بها
         this.headers = {
             'Host': 'vimm.net',
             'Connection': 'keep-alive',
@@ -28,7 +28,6 @@ class VimmScraper {
         };
     }
 
-    // وظيفة البحث عن الألعاب
     async searchGames(query) {
         try {
             const response = await axios.get(`${this.baseUrl}/vault/`, {
@@ -36,8 +35,6 @@ class VimmScraper {
                 headers: this.headers
             });
             const html = response.data;
-            
-            // استخراج النتائج (منطق بسيط يعتمد على الـ HTML المزود)
             const results = [];
             const rows = html.match(/<tr><td style="width:auto"><a href= "\/vault\/(\d+)">([^<]+)<\/a><\/td>/g) || [];
             
@@ -57,14 +54,12 @@ class VimmScraper {
         }
     }
 
-    // وظيفة جلب تفاصيل اللعبة ورابط التحميل
     async getGameDetails(id) {
         try {
-            // جلب صفحة اللعبة أولاً للحصول على البيانات الوصفية
             const detailResponse = await axios.get(`${this.baseUrl}/vault/${id}`, { headers: this.headers });
             const html = detailResponse.data;
 
-            // استخراج رابط الصورة (تحويل لـ Base64 لضمان الاستقرار في Vercel)
+            // تحويل الصورة لـ Base64 لضمان الاستقرار في Vercel كما طلبت
             const imgMatch = html.match(/<img src="([^"]+)"[^>]+alt="Box Art"/);
             let boxArtBase64 = null;
             if (imgMatch) {
@@ -73,63 +68,94 @@ class VimmScraper {
                 boxArtBase64 = `data:image/png;base64,${Buffer.from(imgResp.data).toString('base64')}`;
             }
 
-            // استخراج الوصف
             const descMatch = html.match(/<td colspan="2" style="text-align:left; vertical-align:top">([^<]+)<\/td>/);
 
             return {
                 title: html.match(/<title>([^<]+)<\/title>/)?.[1] || "Unknown",
                 description: descMatch ? descMatch[1].trim() : "No description available",
                 image: boxArtBase64,
-                downloadUrl: `${this.dlUrl}/?mediaId=${id}` // الرابط المباشر بناءً على ملف request (2)
+                downloadUrl: `${this.dlUrl}/?mediaId=${id}`
             };
         } catch (error) {
-            throw new Error(`Detail extraction failed: ${error.message}`);
+            throw new Error(`Extraction failed: ${error.message}`);
         }
     }
 }
 
-// --- API Handler (Vercel Entry Point) ---
+// --- Handler (Entry Point) ---
 export default async function handler(req, res) {
-    const scraper = new VimmScraper();
-    
-    // دمج المدخلات من query و body
-    const inputs = { ...req.query, ...req.body };
+    // 1. منطق استخراج المدخلات (التوافقية مع Vercel/Netlify)
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
+    }
+
+    let body = {};
+    if (req.body) {
+        try {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
+
+    const inputs = { ...queryParams, ...body };
     const { search, id } = inputs;
 
-    // ترويسات CORS و الهوية المطلوبة
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('X-Powered-By', 'Tanjiro-Engine');
-    res.setHeader('Content-Type', 'application/json');
+    // 2. ترويسات الاستجابة الموحدة
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
+    };
 
+    // 3. دالة إرسال الاستجابة (لمنع كراش res.status)
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4);
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        // في حال كان المحرك يستخدم نظام Fetch API (مثل Netlify Edge)
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+    };
+
+    // --- البدء في معالجة الطلب ---
     try {
-        // 1. حالة طلب البحث
+        const scraper = new VimmScraper();
+
+        // حالة البحث
         if (search) {
             const results = await scraper.searchGames(search);
-            return res.status(200).send(JSON.stringify({ status: true, results }, null, 4));
+            return sendResponse(200, { status: true, results });
         }
 
-        // 2. حالة طلب تفاصيل لعبة معينة
+        // حالة جلب التفاصيل
         if (id) {
             const details = await scraper.getGameDetails(id);
-            return res.status(200).send(JSON.stringify({ status: true, details }, null, 4));
+            return sendResponse(200, { status: true, details });
         }
 
-        // 3. واجهة المعلومات الافتراضية
-        return res.status(200).send(JSON.stringify({
-            status: "online",
+        // واجهة المعلومات
+        return sendResponse(200, {
+            status: "Online ✅",
             engine: "Tanjiro-Engine",
             usage: {
-                search: "/api/pspdl?search=Naruto",
-                details: "/api/pspdl?id=28913"
-            }
-        }, null, 4));
+                search: "?search=Naruto",
+                details: "?id=13420"
+            },
+            Developer: "Tanjiro ✨"
+        });
 
     } catch (error) {
-        // نظام معالجة الأخطاء الذكي
-        return res.status(500).send(JSON.stringify({
-            status: false,
+        return sendResponse(500, { 
+            status: false, 
             error: error.message,
-            message: "Target site may be slow or blocking request. Please check headers."
-        }, null, 4));
+            developer: "Tanjiro ✨"
+        });
     }
 }
