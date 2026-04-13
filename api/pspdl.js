@@ -4,7 +4,8 @@ import { parse } from 'node-html-parser';
 
 class PSPScraper {
   constructor() {
-    this.baseHeaders = {
+    // Headers مطابقة 100% للـ cURL الأصلي
+    this.headers = {
       'Host': 'cdromance.org',
       'Connection': 'keep-alive',
       'sec-ch-ua': '"Chromium";v="146", "Not-A.Brand";v="24"',
@@ -19,6 +20,7 @@ class PSPScraper {
       'Sec-Fetch-Mode': 'navigate',
       'Sec-Fetch-User': '?1',
       'Sec-Fetch-Dest': 'document',
+      'Referer': 'https://cdromance.org/?s=Naruto&platform=psp&sorted=',
       'Accept-Encoding': 'gzip, deflate, br, zstd',
       'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
       'Cookie': 'theme=light; PHPSESSID=c845e6a83c4e6d375a6cfc10990c14d6; downloaded-27515=1; downloaded-279245=1; downloaded-7867=1; downloaded-171967=1'
@@ -29,102 +31,204 @@ class PSPScraper {
     try {
       const searchUrl = `https://cdromance.org/?s=${encodeURIComponent(query)}&platform=psp`;
       
+      console.log('🔍 Searching:', searchUrl); // Debug
+
       const response = await axios.get(searchUrl, {
         headers: {
-          ...this.baseHeaders,
+          ...this.headers,
           'Referer': `https://cdromance.org/?s=${encodeURIComponent(query)}&platform=psp&sorted=`
         },
-        timeout: 15000,
-        decompress: true
+        timeout: 20000,
+        decompress: true,
+        maxRedirects: 5
       });
+
+      console.log('📄 Response status:', response.status);
+      console.log('📄 Response length:', response.data.length);
 
       const root = parse(response.data);
       
-      const games = [];
-      const gameElements = root.querySelectorAll('.post-item, .search-result-item, [class*="game"], [class*="post"], article');
-      
-      for (const element of gameElements) {
-        const titleElement = element.querySelector('h2 a, h3 a, .title a, [class*="title"] a, a');
-        const linkElement = element.querySelector('a');
-        const imageElement = element.querySelector('img');
-        const descElement = element.querySelector('.desc, .description, p, .excerpt');
+      // Debug: طباعة جزء من HTML
+      console.log('HTML preview:', response.data.substring(0, 500));
 
-        if (titleElement && linkElement) {
-          const game = {
-            title: titleElement.text.trim() || titleElement.getAttribute('title') || 'N/A',
-            url: linkElement.getAttribute('href') || '',
-            image: imageElement ? (imageElement.getAttribute('src') || imageElement.getAttribute('data-src')) : null,
-            description: descElement ? descElement.text.trim().substring(0, 200) : 'No description available'
-          };
+      const games = [];
+      
+      // Selectors موسعة لضمان التقاط البيانات
+      const selectors = [
+        '.post-item',
+        '.search-result-item', 
+        '.game-item',
+        'article',
+        '.post',
+        '[class*="game"]',
+        '[class*="post"]',
+        '.dl-item'
+      ];
+
+      for (const selector of selectors) {
+        const elements = root.querySelectorAll(selector);
+        console.log(`Found ${elements.length} elements with selector: ${selector}`);
+        
+        for (const element of elements) {
+          // البحث عن العنوان بطرق متعددة
+          const titleSelectors = ['h1 a', 'h2 a', 'h3 a', 'h4 a', '.title a', '.game-title a', 'a.title', 'a'];
+          let titleElement = null;
           
-          if (game.title !== 'N/A' && game.url) {
-            games.push(game);
+          for (const ts of titleSelectors) {
+            titleElement = element.querySelector(ts);
+            if (titleElement) break;
+          }
+
+          const linkElement = element.querySelector('a') || titleElement;
+          const imageElement = element.querySelector('img');
+          const descElement = element.querySelector('.desc, .description, .excerpt, p, .game-desc');
+
+          if (titleElement && linkElement && titleElement.textContent.trim().length > 3) {
+            const gameTitle = titleElement.textContent.trim();
+            const gameUrl = linkElement.getAttribute('href') || '';
+            
+            if (gameTitle.toLowerCase().includes(query.toLowerCase()) || gameUrl) {
+              const game = {
+                title: gameTitle,
+                url: gameUrl.startsWith('http') ? gameUrl : `https://cdromance.org${gameUrl}`,
+                image: imageElement ? (imageElement.getAttribute('src') || imageElement.getAttribute('data-src') || imageElement.getAttribute('data-lazy-src')) : null,
+                description: descElement ? descElement.textContent.trim().substring(0, 200) : 'No description available'
+              };
+              
+              console.log('✅ Found game:', game.title);
+              games.push(game);
+            }
           }
         }
+        
+        if (games.length > 0) break; // إذا وجدنا نتائج، نوقف البحث
       }
 
-      return {
+      const result = {
         success: true,
         query: query,
         total_results: games.length,
-        games: games.slice(0, 20)
+        games: games.slice(0, 20),
+        debug: {
+          html_length: response.data.length,
+          selectors_tried: selectors.length
+        }
       };
 
+      console.log('🎯 Final result:', result);
+      return result;
+
     } catch (error) {
-      console.error('Search error:', error.message);
+      console.error('❌ Search error:', error.message);
+      console.error('❌ Full error:', error.response?.status, error.response?.statusText);
       return {
         success: false,
-        error: 'Failed to search games',
-        details: error.message
+        error: 'Search failed',
+        details: error.message,
+        status: error.response?.status
       };
     }
   }
 
   async getGameDetails(gameUrl) {
     try {
+      console.log('🔗 Fetching details:', gameUrl);
+
       const response = await axios.get(gameUrl, {
         headers: {
-          ...this.baseHeaders,
-          'Referer': 'https://cdromance.org/'
+          ...this.headers,
+          'Referer': 'https://cdromance.org/',
+          'Sec-Fetch-Site': 'same-origin'
         },
-        timeout: 15000,
-        decompress: true
+        timeout: 20000,
+        decompress: true,
+        maxRedirects: 5
       });
+
+      console.log('📄 Details response status:', response.status);
 
       const root = parse(response.data);
       
-      const title = root.querySelector('h1, .title, [class*="title"]')?.text.trim() || 'N/A';
-      const description = root.querySelector('.desc, .description, .game-info p, .entry-content p')?.text.trim() || 'No description';
+      // استخراج العنوان
+      const titleSelectors = ['h1', 'h1.entry-title', '.post-title', '.game-title', '[class*="title"]'];
+      let titleElement = null;
       
-      const downloadLinks = root.querySelectorAll('a[href*="download.php"], a[href*="dl"], [class*="download"] a, .download-btn a');
+      for (const selector of titleSelectors) {
+        titleElement = root.querySelector(selector);
+        if (titleElement) break;
+      }
+      
+      const title = titleElement ? titleElement.textContent.trim() : 'N/A';
+
+      // الوصف
+      const descSelectors = ['.entry-content p', '.game-description', '.desc', '.description', 'p'];
+      let descElement = null;
+      
+      for (const selector of descSelectors) {
+        descElement = root.querySelector(selector);
+        if (descElement && descElement.textContent.trim().length > 20) break;
+      }
+      
+      const description = descElement ? descElement.textContent.trim().substring(0, 500) : 'No description';
+
+      // رابط التحميل
+      const downloadSelectors = [
+        'a[href*="download.php"]', 
+        'a[href*="dl"]', 
+        '.download-link',
+        '.dl-btn a',
+        '[class*="download"] a'
+      ];
+      
       let downloadUrl = null;
-      
-      for (const link of downloadLinks) {
-        const href = link.getAttribute('href');
-        if (href && (href.includes('download.php') || href.includes('dl'))) {
-          downloadUrl = href.startsWith('http') ? href : `https://cdromance.org${href}`;
-          break;
+      for (const selector of downloadSelectors) {
+        const links = root.querySelectorAll(selector);
+        for (const link of links) {
+          const href = link.getAttribute('href');
+          if (href && (href.includes('download.php') || href.includes('dl'))) {
+            downloadUrl = href.startsWith('http') ? href : `https://cdromance.org${href}`;
+            console.log('✅ Download link found:', downloadUrl);
+            break;
+          }
         }
+        if (downloadUrl) break;
       }
 
-      const imageElement = root.querySelector('img[src*="cover"], .cover img, .game-image img, .wp-post-image');
+      // الصورة
+      const imgSelectors = ['.wp-post-image', 'img[src*="cover"]', '.game-cover img', '.post-image img', 'img'];
+      let imageElement = null;
+      
+      for (const selector of imgSelectors) {
+        imageElement = root.querySelector(selector);
+        if (imageElement && imageElement.getAttribute('src')) break;
+      }
+      
       const image = imageElement ? imageElement.getAttribute('src') : null;
 
-      return {
+      const result = {
         success: true,
         title,
-        description: description.substring(0, 500),
+        description,
         image,
-        download_url: downloadUrl || null,
-        platform: 'PSP'
+        download_url: downloadUrl,
+        platform: 'PSP',
+        debug: {
+          title_found: !!titleElement,
+          download_found: !!downloadUrl,
+          image_found: !!image
+        }
       };
 
+      console.log('🎯 Game details:', result);
+      return result;
+
     } catch (error) {
-      console.error('Game details error:', error.message);
+      console.error('❌ Details error:', error.message);
       return {
         success: false,
         error: 'Failed to fetch game details',
-        details: error.message
+        details: error.message,
+        status: error.response?.status
       };
     }
   }
@@ -133,7 +237,6 @@ class PSPScraper {
 const scraper = new PSPScraper();
 
 export default async function handler(req, res) {
-  // --- منطق التوافقية الشامل لـ Vercel + Netlify ---
   let queryParams = {};
   if (req.query) {
     queryParams = req.query;
@@ -141,18 +244,14 @@ export default async function handler(req, res) {
     try {
       const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
       queryParams = Object.fromEntries(urlObj.searchParams.entries());
-    } catch (e) { 
-      queryParams = {}; 
-    }
+    } catch (e) { queryParams = {}; }
   }
 
   let body = {};
   if (req.body) {
     try {
       body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-    } catch (e) { 
-      body = {}; 
-    }
+    } catch (e) { body = {}; }
   }
 
   const query = queryParams.q || queryParams.search || body.q || body.search;
@@ -170,50 +269,31 @@ export default async function handler(req, res) {
   const sendResponse = (statusCode, payload) => {
     const bodyString = JSON.stringify(payload, null, 4);
     
-    // Vercel/Netlify Response API
     if (typeof Response !== 'undefined') {
-      return new Response(bodyString, { 
-        status: statusCode, 
-        headers: commonHeaders 
-      });
+      return new Response(bodyString, { status: statusCode, headers: commonHeaders });
     }
     
-    // Express.js / Traditional API
     if (res && typeof res.status === 'function') {
       Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
       res.status(statusCode).send(bodyString);
       return;
     }
     
-    // Fallback
-    return {
-      statusCode,
-      headers: commonHeaders,
-      body: bodyString
-    };
+    return { statusCode, headers: commonHeaders, body: bodyString };
   };
 
-  // Handle preflight
   if (req.method === 'OPTIONS') {
     return sendResponse(200, {});
   }
 
-  // صفحة المعلومات
   if (!query && !gameUrl) {
     return sendResponse(200, { 
       status: 'active ✅',
-      name: 'PSP Games Scraper API',
-      version: '2.0.0',
+      name: 'PSP Games Scraper API v2.1',
+      test_search: '/api/pspdl?q=naruto',
+      test_details: '/api/pspdl?url=https://cdromance.org/psp/naruto-shippuden-narutimate-accel-3-japan/',
       powered_by: 'Tanjiro-Engine',
-      endpoints: {
-        search: '?q=naruto',
-        details: '?url=https://cdromance.org/game-url'
-      },
-      example: {
-        search: '/api/pspdl?q=naruto',
-        details: '/api/pspdl?url=https://cdromance.org/naruto-game'
-      },
-      developer: 'Tanjiro ✨'
+      dev: 'Tanjiro ✨'
     });
   }
 
@@ -225,25 +305,17 @@ export default async function handler(req, res) {
     } else if (gameUrl) {
       result = await scraper.getGameDetails(gameUrl);
     } else {
-      return sendResponse(400, {
-        success: false,
-        error: 'Missing parameters. Use ?q=query for search or ?url=game_url for details'
-      });
+      return sendResponse(400, { success: false, error: 'Use ?q=query or ?url=game_url' });
     }
 
-    return sendResponse(200, { 
-      status: 'success', 
-      ...result,
-      timestamp: new Date().toISOString(),
-      dev: 'Tanjiro ✨'
-    });
+    return sendResponse(200, { status: 'success', ...result, dev: 'Tanjiro ✨' });
 
   } catch (error) {
-    console.error('API Error:', error);
+    console.error('💥 API Error:', error);
     return sendResponse(500, {
       success: false,
-      error: 'Internal server error',
-      details: process.env.NODE_ENV === 'development' ? error.message : 'Something went wrong'
+      error: 'Server error',
+      details: process.env.NODE_ENV === 'development' ? error.message : 'Try again later'
     });
   }
 }
