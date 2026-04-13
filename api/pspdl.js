@@ -1,3 +1,5 @@
+import axios from "axios";
+
 class PSPScraper {
     constructor() {
         this.baseUrl = 'https://cdromance.org';
@@ -5,108 +7,101 @@ class PSPScraper {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
             'Accept-Language': 'en-US,en;q=0.9',
-            'Referer': 'https://cdromance.org/',
-            'Connection': 'keep-alive'
+            'Referer': 'https://cdromance.org/'
         };
     }
 
     async searchGames(query) {
         try {
-            // إضافة ملمح عشوائي لتجنب الكاش والحظر
-            const searchUrl = `${this.baseUrl}/?s=${encodeURIComponent(query)}&platform=psp`;
-            
-            const response = await axios.get(searchUrl, {
+            const response = await axios.get(`${this.baseUrl}/`, {
+                params: { s: query, platform: 'psp' },
                 headers: this.headers,
                 timeout: 10000
             });
-
             const html = response.data;
             const results = [];
-
-            // Regex مطور وأكثر مرونة لاستخراج العناصر
-            // يبحث عن الرابط، الصورة، والعنوان بشكل منفصل داخل الـ item
-            const itemBlockRegex = /<div class="results-item">([\s\S]*?)<\/div><\/div>/g;
-            let blockMatch;
-
-            while ((blockMatch = itemBlockRegex.exec(html)) !== null) {
-                const block = blockMatch[1];
-                
-                const url = (block.match(/href="(https?:\/\/cdromance\.org\/psp\/[^"]+)"/) || [])[1];
-                const img = (block.match(/src="([^"]+)"/) || [])[1];
-                const title = (block.match(/class="results-title">([^<]+)</) || [])[1];
-
-                if (url && title) {
-                    results.push({
-                        title: title.trim(),
-                        url: url,
-                        thumbnail: img || ""
-                    });
-                }
+            
+            // Regex مرن جداً لاصطياد الروابط والعناوين حتى لو تغير ترتيب الخصائص
+            const regex = /<a href="(https:\/\/cdromance\.org\/psp\/[^"]+)"[^>]*>.*?<img.*?src="([^"]+)".*?class="results-title">([^<]+)/gs;
+            let match;
+            while ((match = regex.exec(html)) !== null) {
+                results.push({
+                    title: match[3].trim(),
+                    url: match[1],
+                    thumbnail: match[2]
+                });
             }
-
-            // إذا فشل الـ Regex الأول، نستخدم محاولة ثانية أبسط
-            if (results.length === 0) {
-                const fallbackRegex = /<a href="(https:\/\/cdromance\.org\/psp\/[^"]+)"[^>]*>.*?<img.*?src="([^"]+)".*?class="results-title">([^<]+)/gs;
-                let fallbackMatch;
-                while ((fallbackMatch = fallbackRegex.exec(html)) !== null) {
-                    results.push({
-                        title: fallbackMatch[3].trim(),
-                        url: fallbackMatch[1],
-                        thumbnail: fallbackMatch[2]
-                    });
-                }
-            }
-
-            return { 
-                success: true, 
-                engine: "Tanjiro-Engine",
-                count: results.length, 
-                results 
-            };
-        } catch (e) { 
-            throw new Error("Target site blocked the request or changed structure."); 
-        }
+            return { success: true, count: results.length, results };
+        } catch (e) { throw new Error("Search failed"); }
     }
 
     async getGameDetails(gameUrl) {
         try {
-            const response = await axios.get(gameUrl, { 
-                headers: { ...this.headers, 'Referer': this.baseUrl },
-                timeout: 10000 
-            });
+            const response = await axios.get(gameUrl, { headers: this.headers, timeout: 10000 });
             const html = response.data;
-
             const title = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1]?.replace(/<[^>]*>?/gm, '').trim() || "Unknown";
             const imgUrl = (html.match(/<div class="post-thumbnail">[\s\S]*?src="([^"]+)"/) || [])[1];
-            
-            // استخراج الوصف بشكل أعمق
-            let description = "No description available";
-            const descMatch = html.match(/<div class="entry-content">([\s\S]*?)<\/div>/);
-            if (descMatch) {
-                description = descMatch[1].split('<p>')[1]?.split('</p>')[0]?.replace(/<[^>]*>?/gm, '').trim() || description;
-            }
-
-            // البحث عن زر التحميل - الموقع يستخدم أحياناً روابط مباشرة وأحياناً أزرار
-            const dlMatch = html.match(/href="(https:\/\/dl[^"]+download\.php\?[^"]+)"/i) || 
-                            html.match(/href="([^"]+download\.php\?[^"]+)"/i);
+            const dlMatch = html.match(/href="(https:\/\/dl[^"]+download\.php\?[^"]+)"/i);
 
             let base64Img = imgUrl;
             if (imgUrl && imgUrl.startsWith('http')) {
                 try {
-                    const imgRes = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 5000 });
+                    const imgRes = await axios.get(imgUrl, { responseType: 'arraybuffer' });
                     base64Img = `data:image/jpeg;base64,${Buffer.from(imgRes.data).toString('base64')}`;
-                } catch (e) { console.log("Img conversion failed"); }
+                } catch (e) { /* keep original url */ }
             }
 
             return {
                 success: true,
-                data: {
-                    title,
-                    description,
-                    image: base64Img,
-                    downloadUrl: dlMatch ? (dlMatch[1].startsWith('http') ? dlMatch[1] : 'https:' + dlMatch[1]) : "Link not found"
-                }
+                data: { title, image: base64Img, downloadUrl: dlMatch ? dlMatch[1] : "Not found" }
             };
-        } catch (e) { throw new Error("Could not fetch game details."); }
+        } catch (e) { throw new Error("Details failed"); }
+    }
+}
+
+const scraper = new PSPScraper();
+
+export default async function handler(req, res) {
+    // 1. استخراج آمن للباراميترات (Vercel vs Netlify)
+    const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+    const q = req.query?.q || urlObj.searchParams.get('q');
+    const gameUrl = req.query?.url || urlObj.searchParams.get('url');
+
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Powered-By': 'Tanjiro-Engine'
+    };
+
+    // 2. دالة استجابة "مضادة للرصاص"
+    const sendResponse = (status, data) => {
+        const body = JSON.stringify(data, null, 4);
+        
+        // إذا كنا في بيئة تدعم res.status و res.setHeader (مثل Vercel)
+        if (res && typeof res.setHeader === 'function') {
+            try {
+                Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+                return res.status(status).send(body);
+            } catch (e) { /* fallback to Response */ }
+        }
+
+        // إذا كنا في بيئة Netlify Functions الحديثة
+        return new Response(body, { status, headers: commonHeaders });
+    };
+
+    try {
+        if (!q && !gameUrl) {
+            return sendResponse(200, { 
+                status: "Ready", 
+                engine: "Tanjiro-Engine", 
+                usage: { search: "?q=name", details: "?url=link" } 
+            });
+        }
+
+        const result = q ? await scraper.searchGames(q) : await scraper.getGameDetails(gameUrl);
+        return sendResponse(200, result);
+
+    } catch (error) {
+        return sendResponse(500, { success: false, error: error.message });
     }
 }
