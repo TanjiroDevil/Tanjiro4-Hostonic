@@ -5,28 +5,29 @@ class GeminiAPI {
     // تحديث الرابط للرابط الرسمي المستخرج من ملف requests.txt
     this.baseUrl = "https://gemini.google.com/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate";
     
-    // البيانات الحساسة المستخرجة من الـ cURL والطلب الخاص بك
+    // البيانات الحساسة المستخرجة من الطلب الجديد 
     this.params = {
-      bl: "boq_assistant-bard-web-server_20260412.13_p0",
+      bl: "boq_assistant-bard-web-server_20260427.06_p7",
       hl: "en",
-      _reqid: "3038452",
+      _reqid: "3363006",
       rt: "c",
-      "f.sid": "-8858419363261257106"
+      "f.sid": "9025021975643289982"
     };
 
     this.headers = {
       "Accept": "*/*",
       "Accept-Language": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
       "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-      "Cookie": "__Secure-BUCKET=CNgD; HSID=AEUge3fWRe60PTneb; SSID=AMGIe4xXvWB923hMg; APISID=Uo7zpnN3v8F8srLJ/A9di8iramlqsGjBZc; SAPISID=0huF1adUQf-WRACQ/AsqLSRnucDKAleEoI; __Secure-1PAPISID=0huF1adUQf-WRACQ/AsqLSRnucDKAleEoI; __Secure-3PAPISID=0huF1adUQf-WRACQ/AsqLSRnucDKAleEoI; SEARCH_SAMESITE=CgQIxqAB; SID=g.a0008gi_E5IVRVemUs4A0eKsdoN1slZmIOKfCDW4WsMxBnj3jaeibzC315FF49rvivnTgtIskAACgYKAVMSARISFQHGX2MiaxbosZ7V5xrcj8sP-ZfR1BoVAUF8yKq4fko6OuP9DkNtbblXpgyF0076; __Secure-1PSID=g.a0008gi_E5IVRVemUs4A0eKsdoN1slZmIOKfCDW4WsMxBnj3jaei5OiB17I4Bc2c9VENxdDc_gACgYKAQISARISFQHGX2MirEThmT0-kb8NbFDYOc7SBxoVAUF8yKpzRsPwV7I-0cUoYl5cEtM-0076; __Secure-3PSID=g.a0008gi_E5IVRVemUs4A0eKsdoN1slZmIOKfCDW4WsMxBnj3jaeiSDI_05Oc5DkmItcadGaS3wACgYKAeESARISFQHGX2MiFcIHQbaG50-E2-wiGtRYqRoVAUF8yKp2xN36iqKAtVXi6XjlNg1c0076; AEC=AaJma5sBB2uA9jQL1jtWYK72Za6WOuQpQliro8I6FhBYNFn1zEeiTPA2sOk; NID=530=LKyEUYCG4kl8_qvzk9r74t6pj5ye4tjdiOlsoE9HEID1P4021-nf2nMDIKHrnbGi-JLv86BASncymsftBxlxdT8uUn5tP1QD0uUruIOe8TLDqUtBs6rh90Pikd-EH5EduZbE5YAEoCxz5H3PHjdQB6GIHasgcmVlxfFOXNo3VSRziaUDjjwPld_RSBt5o5lFsenh-m89IE4ZYbzIMm6dnF4hQXCJPbx3a-OqEf50VIBDY96qheb3PesI-G_W0n5TRXNEBF6IHLl28aasEOg4mLbAuhfBb1MvMEDyu8_xvsu3EIGwKi5q2Sfj8lGoiP12k9uH3332_hE_AvcPMjpiI2E6ri-W87791v_JsFMkoyV7ZLt78MwbiMDgRWlkwsf9OXI0Yw6049jC0Enu_OhgTlb5vBZypHXPcPnXLeslYFHdtVpZqcuGbytffN6gGW3yyqxeC39T6LMHLitabSB2epbl-jcC44a9hCk0lnhIih4a3fUYHixZbLrUm-KFTUKO7SXGj4dmKFtStrumGDSTMxBnXHGk6OufnZcHLxlFzQNN_v4o1lJGcINnSPnKiIqrEcB0vKaGjXLQLOhkLMBPTdZ4sTnZGM0gs3MuXlLwk6V5038lY2PuytMfQTyPeb9a1PbCvBP5nV8BmXrvdMRFUEiXdzpk1D18oBj5E8-H0JmP-CG4IsrNTXcTbvUvGHIQOnbd3VSlxVCZ-R36GUorMo_vX1YVKSNxTbe5BlHz3Fqcmxw; __Secure-STRP=AEEP7gKj84HLaeOthSzUeNJuRo66RRjEYwD3kTaeqys6fUPtLo9pqHqno41oYx1R06yQkYQ126_ycDcDSTLYPwje7uG_rz2FNg; __Secure-1PSIDTS=sidts-CjEBWhotCZRsKr69eGHd1DBEKzDj2oe-zBjGx3LaIEMF6wwpBZ9hv7EvVwdGLundOuknEAA; __Secure-3PSIDTS=sidts-CjEBWhotCZRsKr69eGHd1DBEKzDj2oe-zBjGx3LaIEMF6wwpBZ9hv7EvVwdGLundOuknEAA; SIDCC=AKEyXzWQgw9hi3ZgCRrr18CPrcKxk0BNiuEStnXSUz18TnyUpyRXosJbXqBUPVQcnXLNOHIk4Q; __Secure-1PSIDCC=AKEyXzXHpdasnMgOETOnC_ty6F-Y1cNB61QZB3kbENKao4c9okL5Hy1F4Xog3djYgnKQsUcPUA; __Secure-3PSIDCC=AKEyXzXjFAEQlWM9Kp3_uNFogJeThvJJZIl20zzD-lqUE84tQZtTwdPoMRMZ7spMAezGnL1zLg",
+      // الكوكيز المحدثة بالكامل من الملف 
+      "Cookie": "__Secure-BUCKET=CNgD; HSID=AEUge3fWRe60PTneb; SSID=AMGIe4xXvWB923hMg; APISID=Uo7zpnN3v8F8srLJ/A9di8iramlqsGjBZc; SAPISID=0huF1adUQf-WRACQ/AsqLSRnucDKAleEoI; __Secure-1PAPISID=0huF1adUQf-WRACQ/AsqLSRnucDKAleEoI; __Secure-3PAPISID=0huF1adUQf-WRACQ/AsqLSRnucDKAleEoI; SEARCH_SAMESITE=CgQIxqAB; SID=g.a0008gi_E5IVRVemUs4A0eKsdoN1slZmIOKfCDW4WsMxBnj3jaeibzC315FF49rvivnTgtIskAACgYKAVMSARISFQHGX2MiaxbosZ7V5xrcj8sP-ZfR1BoVAUF8yKq4fko6OuP9DkNtbblXpgyF0076; __Secure-1PSID=g.a0008gi_E5IVRVemUs4A0eKsdoN1slZmIOKfCDW4WsMxBnj3jaei5OiB17I4Bc2c9VENxdDc_gACgYKAQISARISFQHGX2MirEThmT0-kb8NbFDYOc7SBxoVAUF8yKpzRsPwV7I-0cUoYl5cEtM-0076; __Secure-3PSID=g.a0008gi_E5IVRVemUs4A0eKsdoN1slZmIOKfCDW4WsMxBnj3jaeiSDI_05Oc5DkmItcadGaS3wACgYKAeESARISFQHGX2MiFcIHQbaG50-E2-wiGtRYqRoVAUF8yKp2xN36iqKAtVXi6XjlNg1c0076; __Secure-STRP=AEEP7gJ6He87cttmEiJeZqNkZ9e2AV1H0tXhdN5PIihhgMkE1jvSzSIhGa9jE9S7C0elc55MtwvL6UmBiHOzpIY71i_2vx2X-j9t; AEC=AaJma5uRoIumnjOH4jEX-wCDwJ5qpBjnTxVexQbq0pL9y4eIMRoVve03SHs; NID=531=EnhH5i9wDmYEl0d7LoTN5r2BxjKMRAG33tQocMveGLjHImxiLi_h9LjBtabeBqEr60KpSAuOw5HeMtSz7NbUSpkgmR1bcniVJ57k4-p74FS7A26cFJmrhk2RyuqQYRb-QWerfnFKCplm4yCv0IYB-ZztsgVcTcVIeBunpvUVM3WkYcsncX14PNsa5vCUh43C3uzdAnw_MTxDyuZIFdbAWfyx2dGsstJVByDR4LKty99GREaXPWQrvqSxTLBwJW9rP35VmibXyyKcb56Rb98u1hCCnxWMg5x8yUng3-Qts02qx7Qija-L-DJGZQY-0k22yAHssNh0n-cy7HWxr9rJ9pvGPZ014HJ-TCKQpMTDTjq-jEKNa1gggcNzY0Fyt3ohacKd6_7Pkfs31EzCuU74KHXoABzeOHvngvF7nUGgIMN2TyX3LD8I-shDAmtGSUE9RwmaeQkJW2EURhd-th95apbI78DNuOgm1Hr9GrtLvcVMJesq3u1vyD_alU0Au-R2PBRgvw_kpPkraisXQyZvCSN1sbjVGgjnROtYwCRXEIvWVF1HLGRHT6YnwywZ5Z5njXgAhc7pVHR_SDssMHUJQv6XGUKQZhu4futZfNInoQ5-bN6Ymd1FNbN3u8nfA-zb7UBcl_MAKV_yQgp1GFfwQPLi4c95Ruj_nfWxpvqUFfH6p_bbWHmRHnYtltBgOxbTnmEXQ8YCnqQalXWZazk5gOJ_BXjBtC6p3-t2ina9gnJv8mI; COMPASS=gemini-pd=CjwACWuJV93jFYb_b6k1ZbZc5AVi75OXfwVJx6huPFdJgLZgT-iphNSBtyIyTho-2Gurv4U86El7hPmdVFUQ2v3nzwYaZgAJa4lXBLqjIRYYUlcRrYWA_i6MAStjNvmHzzVOpBDJ914A_zeORiy7EtrhjHFO9L2LET97hvHt1UE7w3m_RCi1uH2XbSrJf4EBpgCEdZ7Aectj3Vx8fVuMJdtJLGAcs6tYja6GSyABMAE; __Secure-1PSIDTS=sidts-CjEBhkeRd92B4eZSvnpaOe5lDoi4hUOXZz4FirAJBx09pNLZmVHbfqhxWq3k6SrNFc-MEAA; __Secure-3PSIDTS=sidts-CjEBhkeRd92B4eZSvnpaOe5lDoi4hUOXZz4FirAJBx09pNLZmVHbfqhxWq3k6SrNFc-MEAA; SIDCC=AKEyXzWkobPfWZ0CCfrfuL3T_Vatz_qnGVuKs3s4oA8lA279X_t4aTjSty7kHXqqPPPmHuiZNw; __Secure-1PSIDCC=AKEyXzUE28bUV1xee0rzLhhziqJ1r537cDUm61c30Wo-1ChGWDW1071uJC8ix0fk-hBstA0Okg; __Secure-3PSIDCC=AKEyXzWbPs5roY2VJvxOwsQ6fKwdfKE01keL9Fx7zmpQYHgZKUld-uMwyDJBnCNBZCWNMWPaxw",
       "Origin": "https://gemini.google.com",
       "Referer": "https://gemini.google.com/",
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36",
       "X-Same-Domain": "1"
     };
     
-    // الـ at token ضروري جداً لتجاوز حماية جوجل
-    this.atToken = "AJrheLWoZcnnQAB48LSHepmKg4ia:1776152434056";
+    // التوكن الجديد المستخرج من نهاية f.req في ملفك 
+    this.atToken = "AJrheLVErhzABg7dNiof1AXccf2B:1777904986870";
   }
 
   async chat({ prompt }) {
