@@ -1,96 +1,124 @@
-// api/spotify-search.js
-import axios from 'axios';
+import axios from "axios";
 
 export default async function handler(req, res) {
-  // 1) تفعيل الـ CORS بشكل آمن ومفتوح (مستوحى من الأكواد السابقة لمنع مشاكل الاتصال)
-  res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-  // التعامل مع طلبات التحقق المسبق (Preflight OPTIONS)
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
-
-  // السماح بطلبات GET فقط
-  if (req.method !== 'GET') {
-    return res.status(405).json({ success: false, error: 'Method not allowed' });
-  }
-
-  try {
-    // 2) جلب متغيرات البحث (مستوحى من الكود رقم 4 للبحث الدقيق بـ q و artist)
-    const { q, artist, limit = '10' } = req.query || {};
-
-    // التحقق الذكي من النصوص الفارغة وعلامات المسافات (مستوحى من الكود رقم 5)
-    if (!q || q.trim().length === 0) {
-      return res.status(400).json({ success: false, error: "Search query 'q' is required" });
+    // --- 1) منطق التوافقية الشامل المقتبس من كودك لضمان عدم الكراش ---
+    let queryParams = {};
+    if (req.query) {
+        queryParams = req.query;
+    } else if (req.url) {
+        try {
+            const urlObj = new URL(req.url, `http://${req.headers?.host || 'localhost'}`);
+            queryParams = Object.fromEntries(urlObj.searchParams.entries());
+        } catch (e) { queryParams = {}; }
     }
 
-    // صياغة نص البحث (إذا أرسل المستخدم اسم فنان يتم دمجه لزيادة دقة الفلترة)
-    const searchQuery = artist && artist.trim().length > 0 
-      ? `${q.trim()} ${artist.trim()}` 
-      : q.trim();
+    let body = {};
+    if (req.body) {
+        try {
+            body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        } catch (e) { body = {}; }
+    }
 
-    // 3) إعدادات الطلب للـ API الوسيط (الكود رقم 7)
-    const options = {
-      method: 'GET',
-      url: 'https://spotify23.p.rapidapi.com/search/',
-      params: {
-        q: searchQuery,
-        type: 'tracks',
-        offset: '0',
-        limit: String(limit),
-        numberOfTopResults: '5'
-      },
-      headers: {
-        'X-RapidAPI-Key': '5f79cc60aemsh5ed870d68e2972bp163efcjsne381bba9950d', // المفتاح الحالي المكتشف
-        'X-RapidAPI-Host': 'spotify23.p.rapidapi.com'
-      }
+    // جلب متغيرات البحث (من الرابط أو الـ Body)
+    const q = queryParams.q || body.q;
+    const artist = queryParams.artist || body.artist;
+    const limit = queryParams.limit || body.limit || "10";
+
+    const commonHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
     };
 
-    // إرسال الطلب عبر Axios (مستوحى من الكود رقم 3 المضمون والمستقر)
-    const response = await axios.request(options);
-    const data = response.data;
+    const sendResponse = (statusCode, payload) => {
+        const bodyString = JSON.stringify(payload, null, 4); // التنسيق المرتب للـ JSON
+        if (res && typeof res.status === 'function') {
+            Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
+            return res.status(statusCode).send(bodyString);
+        }
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
+    };
+    // --- نهاية منطق التوافقية ---
 
-    if (!data.tracks || !data.tracks.items) {
-      return res.status(200).json({ success: true, tracks: [] });
+    // التعامل مع طلبات الـ Options المسبقة
+    if (req.method === 'OPTIONS') {
+        if (res && typeof res.status === 'function') return res.status(200).end();
+        return new Response(null, { status: 200, headers: commonHeaders });
     }
 
-    // 4) تصفية البيانات (Minimal Payload) وإصلاح عيب الرابط الناقص (الكود رقم 4 و 7)
-    const tracks = data.tracks.items.map(item => {
-      const trackData = item.data;
-      const trackId = trackData?.id;
+    // إذا لم يكتب المستخدم نص بحث يعطيه معلومات الاستخدام (Zero Config Landing)
+    if (!q || q.trim().length === 0) {
+        return sendResponse(200, { 
+            title: "Spotify API Search Scraper", 
+            status: "Online ✅", 
+            usage: "?q=Song Name&artist=Optional", 
+            Developer: "Tanjiro ✨" 
+        });
+    }
 
-      // العثور على أفضل حجم للصورة (يفضل 300px ليكون خفيفاً وسريعاً للبوت والواتساب)
-      const coverSources = trackData?.albumOfTrack?.coverArt?.sources || [];
-      const bestImage = coverSources.find(source => source.width === 300)?.url || coverSources[0]?.url || "";
+    try {
+        // دمخ اسم الفنان لزيادة الدقة لو وجد
+        const searchQuery = artist && artist.trim().length > 0 
+          ? `${q.trim()} ${artist.trim()}` 
+          : q.trim();
 
-      return {
-        id: trackId,
-        name: trackData?.name,
-        artist: trackData?.artists?.items?.map(art => art.profile?.name).join(", "),
-        // حل مشكلة الرابط الناقص بتركيب الـ ID على مسار سبوتيفاي الرسمي مباشرة
-        url: trackId ? `https://open.spotify.com/track/${trackId}` : "", 
-        image: bestImage,
-        duration_ms: trackData?.duration?.totalMilliseconds || 0
-      };
-    });
+        // 2) إعدادات الطلب للـ API الوسيط المكتشف بدون الحاجة لـ IDs
+        const options = {
+            method: 'GET',
+            url: 'https://spotify23.p.rapidapi.com/search/',
+            params: {
+                q: searchQuery,
+                type: 'tracks',
+                offset: '0',
+                limit: String(limit),
+                numberOfTopResults: '5'
+            },
+            headers: {
+                'X-RapidAPI-Key': '5f79cc60aemsh5ed870d68e2972bp163efcjsne381bba9950d',
+                'X-RapidAPI-Host': 'spotify23.p.rapidapi.com'
+            }
+        };
 
-    // إرسال النتيجة النظيفة والمصفاة
-    return res.status(200).json({
-      success: true,
-      total_results: tracks.length,
-      tracks: tracks
-    });
+        const response = await axios.request(options);
+        const data = response.data;
 
-  } catch (error) {
-    console.error("Spotify Hybrid Scraper Error:", error.message);
-    return res.status(500).json({
-      success: false,
-      error: "Internal Server Error",
-      details: error.message
-    });
-  }
+        if (!data.tracks || !data.tracks.items) {
+            return sendResponse(200, { status: "success", total_results: 0, tracks: [], dev: "Tanjiro ✨" });
+        }
+
+        // 3) تصفية البيانات الناتجة (Minimal Payload)
+        const tracks = data.tracks.items.map(item => {
+            const trackData = item.data;
+            const trackId = trackData?.id;
+            
+            // فلترة الصورة واختيار حجم 300px ليكون خفيفاً ومناسباً لواتساب
+            const coverSources = trackData?.albumOfTrack?.coverArt?.sources || [];
+            const bestImage = coverSources.find(source => source.width === 300)?.url || coverSources[0]?.url || "";
+
+            return {
+                id: trackId,
+                name: trackData?.name,
+                artist: trackData?.artists?.items?.map(art => art.profile?.name).join(", "),
+                url: trackId ? `https://open.spotify.com/track/${trackId}` : "", // تركيب الرابط المباشر تلقائياً
+                image: bestImage,
+                duration_ms: trackData?.duration?.totalMilliseconds || 0
+            };
+        });
+
+        // 4) إرسال النتيجة الناجحة المتوافقة مع السيرفرين
+        return sendResponse(200, {
+            status: "success",
+            total_results: tracks.length,
+            tracks: tracks,
+            dev: "Tanjiro ✨"
+        });
+
+    } catch (error) {
+        console.error("Spotify Search Error:", error.message);
+        return sendResponse(400, { 
+            status: "error", 
+            message: `خطأ في الاستخراج: ${error.message}` 
+        });
+    }
 }
-
