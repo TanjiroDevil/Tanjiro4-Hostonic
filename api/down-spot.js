@@ -19,7 +19,7 @@ export default async function handler(req, res) {
         } catch (e) { body = {}; }
     }
 
-    // استقبال المعرّف إما كـ id مباشر أو كرابط كامل يحمل الـ id
+    // استقبال المدخلات (سواء كانت معرف ID مجرد أو رابط الأغنية الكامل)
     let trackInput = queryParams.id || queryParams.url || body.id || body.url;
 
     const commonHeaders = {
@@ -44,7 +44,7 @@ export default async function handler(req, res) {
         return new Response(null, { status: 200, headers: commonHeaders });
     }
 
-    // صفحة الهبوط في حال عدم إرسال المعرف
+    // صفحة الهبوط الافتراضية
     if (!trackInput || trackInput.trim().length === 0) {
         return sendResponse(200, { 
             title: "Spotify API Download Scraper", 
@@ -55,20 +55,19 @@ export default async function handler(req, res) {
     }
 
     try {
-        // 2) تنظيف المدخلات: لو أرسل المستخدم رابط كامل، نستخرج الـ ID منه
+        // 2) تنظيف واستخراج الـ ID لو أرسل المستخدم رابطاً كاملاً
         let trackId = trackInput.trim();
         if (trackId.includes("spotify.com")) {
-            // استخراج الـ ID من روابط مثل: https://open.spotify.com/track/5Z01UMMf7V1o0MzF86s6WJ?si=...
             const parts = trackId.split("/track/");
             if (parts[1]) {
                 trackId = parts[1].split("?")[0];
             }
         }
 
-        // 3) إعداد الطلب لـ الـ API الوسيط (مسار التحميل المخصص)
+        // 3) إعداد الطلب للمسار الحديث والمحدث في الـ API الوسيط
         const options = {
             method: 'GET',
-            url: 'https://spotify23.p.rapidapi.com/track_download/',
+            url: 'https://spotify23.p.rapidapi.com/download', // المسار الجديد المحدث بدلاً من track_download
             params: { id: trackId },
             headers: {
                 'X-RapidAPI-Key': '5f79cc60aemsh5ed870d68e2972bp163efcjsne381bba9950d',
@@ -79,23 +78,22 @@ export default async function handler(req, res) {
         const response = await axios.request(options);
         const data = response.data;
 
-        // التحقق من وجود رابط التحميل في استجابة الـ السيرفر
-        if (!data || (!data.link && !data.download_link)) {
+        // التحقق من استجابة المسار الجديد
+        if (!data || !data.link) {
             return sendResponse(404, { 
                 status: "error", 
-                message: "لم يتم العثور على رابط تحميل لهذه الأغنية، قد تكون محمية أو غير متوفرة." 
+                message: "فشل استخراج الرابط، تأكد من صلاحية الـ ID أو جرب أغنية أخرى." 
             });
         }
 
-        // 4) تصفية البيانات وإرجاع الجواب النهائي النظيف
+        // 4) تصفية البيانات الناتجة بالهيكل النظيف المعتاد
         return sendResponse(200, {
             status: "success",
             id: trackId,
-            title: data.title || "Spotify Track",
-            artist: data.artist || "Unknown",
-            image: data.cover || "",
-            // الـ API الوسيط يرجع الرابط إما في دالة link أو download_link حسب التحديث التلقائي له
-            download_url: data.link || data.download_link, 
+            title: data.metadata?.title || "Spotify Track",
+            artist: data.metadata?.artists || "Unknown",
+            image: data.metadata?.cover_url || "",
+            download_url: data.link, // الرابط المباشر للتحميل MP3
             dev: "Tanjiro ✨"
         });
 
@@ -106,4 +104,5 @@ export default async function handler(req, res) {
             message: `خطأ في استخراج رابط التحميل: ${error.message}` 
         });
     }
-}
+        }
+            
