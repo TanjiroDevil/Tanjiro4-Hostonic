@@ -156,7 +156,6 @@ export default async function handler(req, res) {
             title: title,
             artist: artist,
             image: cover,
-            youtube_source: youtubeVideoUrl,
             download_url: finalMp3Url, // رابط الـ MP3 المباشر والمشفر بجودة طائرة
             dev: "Tanjiro ✨"
         });
