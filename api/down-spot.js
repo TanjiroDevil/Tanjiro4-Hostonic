@@ -1,7 +1,64 @@
 import axios from "axios";
+import crypto from "crypto";
 
+// ===== 1) كلاس SaveTube الخاص بك مكيّف للعمل داخل الـ API =====
+class SaveTubeEngine {
+  constructor() {
+    this.ky = 'C5D58EF67A7584E4A29F6C35BBC4EB12';
+    this.m = /^((?:https?:)?\/\/)?((?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\/(?:watch\?v=)?(?:embed\/)?(?:v\/)?(?:shorts\/)?([a-zA-Z0-9_-]{11})/;
+    this.is = axios.create({
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yt.savetube.me',
+        'user-agent': 'Mozilla/5.0 (Android 15; Mobile)'
+      }
+    });
+  }
+
+  async decrypt(enc) {
+    const buf = Buffer.from(enc, 'base64');
+    const key = Buffer.from(this.ky, 'hex');
+    const iv = buf.slice(0, 16);
+    const data = buf.slice(16);
+
+    const decipher = crypto.createDecipheriv('aes-128-cbc', key, iv);
+    const decrypted = Buffer.concat([
+      decipher.update(data),
+      decipher.final()
+    ]);
+
+    return JSON.parse(decrypted.toString());
+  }
+
+  async getCdn() {
+    const res = await this.is.get("https://media.savetube.vip/api/random-cdn");
+    return { status: true, data: res.data.cdn };
+  }
+
+  async getDownloadUrl(youtubeUrl) {
+    const id = youtubeUrl.match(this.m)?.[3];
+    if (!id) throw new Error("رابط يوتيوب المستخرج غير صالح");
+
+    const cdn = await this.getCdn();
+    const info = await this.is.post(`https://${cdn.data}/v2/info`, {
+      url: `https://www.youtube.com/watch?v=${id}`
+    });
+
+    const dec = await this.decrypt(info.data.data);
+
+    const dl = await this.is.post(`https://${cdn.data}/download`, {
+      id,
+      downloadType: 'audio',
+      quality: '128',
+      key: dec.key
+    });
+
+    return dl.data.data.downloadUrl;
+  }
+}
+
+// ===== 2) الـ MAIN HANDLER الشامل (Vercel & Netlify) =====
 export default async function handler(req, res) {
-    // --- 1) منطق التوافقية الشامل القياسي (Vercel & Netlify) ---
     let queryParams = req.query || {};
     if (req.url && Object.keys(queryParams).length === 0) {
         try {
@@ -15,7 +72,6 @@ export default async function handler(req, res) {
         try { body = JSON.parse(body); } catch (e) {}
     }
 
-    // استقبال الرابط أو الـ ID
     let trackUrl = queryParams.url || body.url || queryParams.id || body.id;
 
     const commonHeaders = {
@@ -33,7 +89,6 @@ export default async function handler(req, res) {
         }
         return new Response(bodyString, { status: statusCode, headers: commonHeaders });
     };
-    // --- نهاية منطق التوافقية ---
 
     if (req.method === 'OPTIONS') {
         if (res && typeof res.status === 'function') return res.status(200).end();
@@ -42,7 +97,7 @@ export default async function handler(req, res) {
 
     if (!trackUrl || trackUrl.trim().length === 0) {
         return sendResponse(200, { 
-            title: "Spotify Ultimate MP3 Downloader API", 
+            title: "Spotify Pure SaveTube MP3 Downloader API", 
             status: "Online ✅", 
             usage: "?url=SPOTIFY_URL", 
             dev: "Tanjiro ✨" 
@@ -50,13 +105,13 @@ export default async function handler(req, res) {
     }
 
     try {
-        // 2) تنظيف الرابط والتأكد من الصيغة الكاملة لسبوتيفاي
+        // تنظيف الرابط والتحقق من الصيغة الكاملة لسبوتيفاي
         let targetUrl = trackUrl.trim();
         if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
-            targetUrl = `http://googleusercontent.com/spotify.com/6${targetUrl}`;
+            targetUrl = `https://open.spotify.com/track/${targetUrl}`;
         }
 
-        // 3) عمل سكراب لصفحة سبوتيفاي العامة لاستخراج معلومات الأغنية (No Token)
+        // سحب معلومات الأغنية من صفحة سبوتيفاي العامة بدون توكنات ومفاتيح
         const spotifyRes = await axios.get(targetUrl, { timeout: 15000 });
         const htmlText = spotifyRes.data;
 
@@ -65,53 +120,52 @@ export default async function handler(req, res) {
         const coverMatch = htmlText.match(/(?<=:image" content=")(.*?)(?=")/gm);
 
         if (!titleMatch || !authorMatch) {
-            return sendResponse(400, { status: "error", message: "فشل قراءة بيانات الرابط. تأكد أنه رابط أغنية سبوتيفاي صحيح." });
+            return sendResponse(400, { status: "error", message: "فشل استخراج بيانات الأغنية. تأكد من صحة الرابط." });
         }
 
         const title = titleMatch[0];
         const artist = authorMatch[0];
         const cover = coverMatch ? coverMatch[0] : "";
 
-        // العنوان المستهدف للبحث والتحميل
-        const searchQuery = `${title} ${artist}`;
-
-        // 4) استدعاء الـ API الخاص ببوتك والمرفوع على سيرفر التست لتحميل الـ MP3 مباشرة
-        // نمرر له اسم الأغنية والفنان ليقوم السيرفر بالتحميل الذكي والسريع وصنع الـ MP3
-        const downloadApiUrl = `https://test.tanjirodev.online/api/ytdl?q=${encodeURIComponent(searchQuery)}&format=mp3`;
+        // البحث التلقائي السريع عن صوت الأغنية في يوتيوب
+        const searchQuery = encodeURIComponent(`${title} ${artist} audio`);
+        const ytSearchRes = await axios.get(`https://html.duckduckgo.com/html/?q=${searchQuery}+site%3Ayoutube.com`, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+        });
         
-        const ytdlResponse = await axios.get(downloadApiUrl, { timeout: 30000 });
-        const ytdlData = ytdlResponse.data;
+        const ytHtml = ytSearchRes.data;
+        const ytUrlMatch = ytHtml.match(/watch\?v=[a-zA-Z0-9_-]{11}/);
 
-        // التحقق من استجابة سيرفر التحميل الخاص بك
-        // (قم بتعديل هذه الشروط بناءً على هيكل الـ JSON الذي يرجعه السيرفر الخاص بك https://test.tanjirodev.online/api/ytdl)
-        const finalDownloadUrl = ytdlData.downloadURL || ytdlData.result || ytdlData.url || null;
-
-        if (!finalDownloadUrl) {
-            // كـ خطة احتياطية (Fallback) في حال لم يرجع السيرفر الخاص بك الرابط، نعطيه رابط الـ API المباشر لكي يستدعيه البوت
-            return sendResponse(200, {
-                status: "success",
-                title: title,
-                artist: artist,
-                image: cover,
-                search_query: searchQuery,
-                download_url: downloadApiUrl, // تمرير الرابط المباشر للبوت ليقرأه كملف صوتي
-                dev: "Tanjiro ✨"
-            });
+        if (!ytUrlMatch) {
+            return sendResponse(404, { status: "error", message: "لم يتم العثور على مطابقة للأغنية في واجهات البحث المفتوحة." });
         }
 
-        // 5) إرسال الاستجابة الناجحة والنظيفة
+        const youtubeVideoUrl = `https://www.youtube.com/${ytUrlMatch[0]}`;
+
+        // تشغيل كلاس المحرك التابع لك لفك التشفير وسحب الرابط المباشر من SaveTube
+        const st = new SaveTubeEngine();
+        const finalMp3Url = await st.getDownloadUrl(youtubeVideoUrl);
+
+        if (!finalMp3Url) {
+            throw new Error("سيرفر التشفير لم يقم بإنشاء رابط تحميل مباشر.");
+        }
+
+        // إرسال النتيجة الاحترافية والنظيفة النهائية
         return sendResponse(200, {
             status: "success",
             title: title,
             artist: artist,
             image: cover,
-            search_query: searchQuery,
-            download_url: finalDownloadUrl, // رابط الـ MP3 الجاهز للتحميل الطائر
+            youtube_source: youtubeVideoUrl,
+            download_url: finalMp3Url, // رابط الـ MP3 المباشر والمشفر بجودة طائرة
             dev: "Tanjiro ✨"
         });
 
     } catch (error) {
-        console.error("Scraper Engine Error:", error.message);
-        return sendResponse(500, { status: "error", message: `حدث خطأ في النظام: ${error.message}` });
+        console.error("SaveTube Engine Hybrid Error:", error.message || error);
+        return sendResponse(500, { 
+            status: "error", 
+            message: `فشل استخراج الأغنية برمجياً: ${error.message || error}` 
+        });
     }
 }
