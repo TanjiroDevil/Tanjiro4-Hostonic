@@ -1,7 +1,7 @@
 import axios from "axios";
 
 export default async function handler(req, res) {
-    // --- 1) منطق التوافقية الشامل (Vercel & Netlify) ---
+    // --- 1) منطق التوافقية الشامل القياسي الخاص بك (Vercel & Netlify) ---
     let queryParams = {};
     if (req.query) {
         queryParams = req.query;
@@ -19,7 +19,6 @@ export default async function handler(req, res) {
         } catch (e) { body = {}; }
     }
 
-    // استقبال المدخلات (سواء كانت معرف ID مجرد أو رابط الأغنية الكامل)
     let trackInput = queryParams.id || queryParams.url || body.id || body.url;
 
     const commonHeaders = {
@@ -44,7 +43,6 @@ export default async function handler(req, res) {
         return new Response(null, { status: 200, headers: commonHeaders });
     }
 
-    // صفحة الهبوط الافتراضية
     if (!trackInput || trackInput.trim().length === 0) {
         return sendResponse(200, { 
             title: "Spotify API Download Scraper", 
@@ -55,45 +53,39 @@ export default async function handler(req, res) {
     }
 
     try {
-        // 2) تنظيف واستخراج الـ ID لو أرسل المستخدم رابطاً كاملاً
-        let trackId = trackInput.trim();
-        if (trackId.includes("spotify.com")) {
-            const parts = trackId.split("/track/");
-            if (parts[1]) {
-                trackId = parts[1].split("?")[0];
-            }
+        // 2) تجهيز رابط الأغنية الكامل (لأن السيرفر الجديد يفضل الروابط الكاملة لسبوتيفاي)
+        let spotifyUrl = trackInput.trim();
+        if (!spotifyUrl.includes("spotify.com")) {
+            // لو أرسل المستخدم ID فقط، نقوم بتركيبه تلقائياً ليصبح رابطاً كاملاً
+            spotifyUrl = `https://open.spotify.com/track/${spotifyUrl}`;
         }
 
-        // 3) إعداد الطلب للمسار الحديث والمحدث في الـ API الوسيط
-        const options = {
-            method: 'GET',
-            url: 'https://spotify23.p.rapidapi.com/download', // المسار الجديد المحدث بدلاً من track_download
-            params: { id: trackId },
+        // 3) الاتصال بالمحرك الوسيط الجديد للتحميل المباشر
+        const response = await axios.get(`https://api.spotifydown.com/download/${extractId(spotifyUrl)}`, {
             headers: {
-                'X-RapidAPI-Key': '5f79cc60aemsh5ed870d68e2972bp163efcjsne381bba9950d',
-                'X-RapidAPI-Host': 'spotify23.p.rapidapi.com'
+                'Origin': 'https://spotifydown.com',
+                'Referer': 'https://spotifydown.com/',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
             }
-        };
+        });
 
-        const response = await axios.request(options);
         const data = response.data;
 
-        // التحقق من استجابة المسار الجديد
-        if (!data || !data.link) {
+        if (!data || !data.success) {
             return sendResponse(404, { 
                 status: "error", 
-                message: "فشل استخراج الرابط، تأكد من صلاحية الـ ID أو جرب أغنية أخرى." 
+                message: "فشل استخراج الرابط من السيرفر الوسيط، تأكد من صلاحية الأغنية." 
             });
         }
 
-        // 4) تصفية البيانات الناتجة بالهيكل النظيف المعتاد
+        // 4) تصفية البيانات وإرجاع الجواب النهائي النظيف كالعادة
         return sendResponse(200, {
             status: "success",
-            id: trackId,
-            title: data.metadata?.title || "Spotify Track",
-            artist: data.metadata?.artists || "Unknown",
-            image: data.metadata?.cover_url || "",
-            download_url: data.link, // الرابط المباشر للتحميل MP3
+            id: extractId(spotifyUrl),
+            title: data.metadata?.title || "Unknown Title",
+            artist: data.metadata?.artists || "Unknown Artist",
+            image: data.metadata?.cover || "",
+            download_url: data.link, // رابط الـ MP3 المباشر
             dev: "Tanjiro ✨"
         });
 
@@ -104,5 +96,14 @@ export default async function handler(req, res) {
             message: `خطأ في استخراج رابط التحميل: ${error.message}` 
         });
     }
-        }
-            
+}
+
+// دالة مساعدة سريعة لاستخراج الـ ID عند الحاجة
+function extractId(url) {
+    try {
+        const parts = url.split("/track/");
+        return parts[1] ? parts[1].split("?")[0] : url;
+    } catch (e) {
+        return url;
+    }
+}
