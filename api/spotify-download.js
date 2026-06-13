@@ -1,6 +1,7 @@
 import axios from "axios";
 import crypto from "crypto";
 
+// ===== 1) كلاس SaveTube الخاص بك مكيّف للعمل داخل الـ API =====
 class SaveTubeEngine {
   constructor() {
     this.ky = 'C5D58EF67A7584E4A29F6C35BBC4EB12';
@@ -21,7 +22,11 @@ class SaveTubeEngine {
     const data = buf.slice(16);
 
     const decipher = crypto.createDecipheriv('aes-128-cbc', key, iv);
-    const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
+    const decrypted = Buffer.concat([
+      decipher.update(data),
+      decipher.final()
+    ]);
+
     return JSON.parse(decrypted.toString());
   }
 
@@ -32,7 +37,7 @@ class SaveTubeEngine {
 
   async getDownloadUrl(youtubeUrl) {
     const id = youtubeUrl.match(this.m)?.[3];
-    if (!id) throw new Error("رابط يوتيوب غير صالح");
+    if (!id) throw new Error("رابط يوتيوب المستخرج غير صالح");
 
     const cdn = await this.getCdn();
     const info = await this.is.post(`https://${cdn.data}/v2/info`, {
@@ -52,6 +57,7 @@ class SaveTubeEngine {
   }
 }
 
+// ===== 2) الـ MAIN HANDLER الشامل (Vercel & Netlify) =====
 export default async function handler(req, res) {
     let queryParams = req.query || {};
     if (req.url && Object.keys(queryParams).length === 0) {
@@ -65,6 +71,8 @@ export default async function handler(req, res) {
     if (typeof body === 'string') {
         try { body = JSON.parse(body); } catch (e) {}
     }
+
+    let trackUrl = queryParams.url || body.url || queryParams.id || body.id;
 
     const commonHeaders = {
         'Access-Control-Allow-Origin': '*',
@@ -87,11 +95,9 @@ export default async function handler(req, res) {
         return new Response(null, { status: 200, headers: commonHeaders });
     }
 
-    let trackUrl = queryParams.url || body.url || queryParams.id || body.id;
-
     if (!trackUrl || trackUrl.trim().length === 0) {
         return sendResponse(200, { 
-            title: "Spotify SaveTube MP3 Downloader API", 
+            title: "Spotify Pure SaveTube MP3 Downloader API", 
             status: "Online ✅", 
             usage: "?url=SPOTIFY_URL", 
             dev: "Tanjiro ✨" 
@@ -99,11 +105,13 @@ export default async function handler(req, res) {
     }
 
     try {
+        // تنظيف الرابط والتحقق من الصيغة الكاملة لسبوتيفاي
         let targetUrl = trackUrl.trim();
         if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
             targetUrl = `https://open.spotify.com/track/${targetUrl}`;
         }
 
+        // سحب معلومات الأغنية من صفحة سبوتيفاي العامة بدون توكنات ومفاتيح
         const spotifyRes = await axios.get(targetUrl, { timeout: 15000 });
         const htmlText = spotifyRes.data;
 
@@ -112,13 +120,14 @@ export default async function handler(req, res) {
         const coverMatch = htmlText.match(/(?<=:image" content=")(.*?)(?=")/gm);
 
         if (!titleMatch || !authorMatch) {
-            return sendResponse(400, { status: "error", message: "فشل استخراج بيانات الأغنية." });
+            return sendResponse(400, { status: "error", message: "فشل استخراج بيانات الأغنية. تأكد من صحة الرابط." });
         }
 
         const title = titleMatch[0];
         const artist = authorMatch[0];
         const cover = coverMatch ? coverMatch[0] : "";
 
+        // البحث التلقائي السريع عن صوت الأغنية في يوتيوب
         const searchQuery = encodeURIComponent(`${title} ${artist} audio`);
         const ytSearchRes = await axios.get(`https://html.duckduckgo.com/html/?q=${searchQuery}+site%3Ayoutube.com`, {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
@@ -128,27 +137,36 @@ export default async function handler(req, res) {
         const ytUrlMatch = ytHtml.match(/watch\?v=[a-zA-Z0-9_-]{11}/);
 
         if (!ytUrlMatch) {
-            return sendResponse(404, { status: "error", message: "الأغنية غير متاحة حالياً." });
+            return sendResponse(404, { status: "error", message: "لم يتم العثور على مطابقة للأغنية في واجهات البحث المفتوحة." });
         }
 
         const youtubeVideoUrl = `https://www.youtube.com/${ytUrlMatch[0]}`;
 
+        // تشغيل كلاس المحرك التابع لك لفك التشفير وسحب الرابط المباشر من SaveTube
         const st = new SaveTubeEngine();
         const finalMp3Url = await st.getDownloadUrl(youtubeVideoUrl);
 
-        if (!finalMp3Url) throw new Error("فشل توليد رابط التحميل.");
+        if (!finalMp3Url) {
+            throw new Error("سيرفر التشفير لم يقم بإنشاء رابط تحميل مباشر.");
+        }
 
+        // إرسال النتيجة الاحترافية والنظيفة النهائية
         return sendResponse(200, {
             status: "success",
             title: title,
             artist: artist,
             image: cover,
             youtube_source: youtubeVideoUrl,
-            download_url: finalMp3Url, // نرجع الرابط المباشر الصافي و Lovable يتكفل بالـ Blob السريع!
+            download_url: finalMp3Url, // رابط الـ MP3 المباشر والمشفر بجودة طائرة
             dev: "Tanjiro ✨"
         });
 
     } catch (error) {
-        return sendResponse(500, { status: "error", message: error.message || error });
+        console.error("SaveTube Engine Hybrid Error:", error.message || error);
+        return sendResponse(500, { 
+            status: "error", 
+            message: `فشل استخراج الأغنية برمجياً: ${error.message || error}` 
+        });
     }
-}
+  }
+    
