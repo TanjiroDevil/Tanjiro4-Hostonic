@@ -53,7 +53,6 @@ class SaveTubeEngine {
 }
 
 export default async function handler(req, res) {
-    // --- قراءة المعاملات بدقة شديدة للمنصتين ---
     let queryParams = req.query || {};
     if (req.url && Object.keys(queryParams).length === 0) {
         try {
@@ -70,55 +69,17 @@ export default async function handler(req, res) {
     const commonHeaders = {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'X-Powered-By': 'Tanjiro-Engine'
+        'X-Powered-By': 'Tanjiro-Engine',
+        'Content-Type': 'application/json; charset=utf-8'
     };
 
-    // 1) كشف وتمرير الـ Proxy Stream فوراً في بداية الـ Handler قبل أي شروط أخرى
-    const isProxy = queryParams.proxy === 'true' || req.url?.includes('proxy=true');
-    const targetMp3Url = queryParams.mp3url;
-
-    if (isProxy && targetMp3Url) {
-        try {
-            const mp3Response = await axios({
-                method: 'get',
-                url: decodeURIComponent(targetMp3Url),
-                responseType: 'stream',
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
-                }
-            });
-            
-            if (res && typeof res.status === 'function') {
-                const downloadName = queryParams.name ? `${decodeURIComponent(queryParams.name)}.mp3` : 'track.mp3';
-                
-                // الرؤوس الإجبارية لتحويل المتصفح من قراءة نص إلى تحميل ملف ثنائي باينري غصباً عنه
-                res.setHeader('Content-Type', 'audio/mpeg');
-                res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(downloadName)}"`);
-                Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
-                
-                return mp3Response.data.pipe(res);
-            }
-        } catch (e) {
-            console.error("Stream Proxy Error:", e.message);
-            // لو فشل البث لا نرجع الصفحة الترحيبية، بل نرسل خطأ واضح
-            if (res && typeof res.status === 'function') {
-                return res.status(500).json({ status: "error", message: "فشل بث ملف الصوت السحابي المباشر." });
-            }
-        }
-    }
-
-    // دالة الرد العادية للـ JSON
     const sendResponse = (statusCode, payload) => {
         const bodyString = JSON.stringify(payload, null, 4);
         if (res && typeof res.status === 'function') {
             Object.entries(commonHeaders).forEach(([k, v]) => res.setHeader(k, v));
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
             return res.status(statusCode).send(bodyString);
         }
-        return new Response(bodyString, { 
-            status: statusCode, 
-            headers: { ...commonHeaders, 'Content-Type': 'application/json; charset=utf-8' } 
-        });
+        return new Response(bodyString, { status: statusCode, headers: commonHeaders });
     };
 
     if (req.method === 'OPTIONS') {
@@ -130,8 +91,9 @@ export default async function handler(req, res) {
 
     if (!trackUrl || trackUrl.trim().length === 0) {
         return sendResponse(200, { 
-            title: "Spotify SaveTube Stream Engine", 
+            title: "Spotify SaveTube MP3 Downloader API", 
             status: "Online ✅", 
+            usage: "?url=SPOTIFY_URL", 
             dev: "Tanjiro ✨" 
         });
     }
@@ -166,19 +128,15 @@ export default async function handler(req, res) {
         const ytUrlMatch = ytHtml.match(/watch\?v=[a-zA-Z0-9_-]{11}/);
 
         if (!ytUrlMatch) {
-            return sendResponse(404, { status: "error", message: "الأغنية غير متاحة حالياً للتحميل السريع." });
+            return sendResponse(404, { status: "error", message: "الأغنية غير متاحة حالياً." });
         }
 
         const youtubeVideoUrl = `https://www.youtube.com/${ytUrlMatch[0]}`;
 
         const st = new SaveTubeEngine();
-        const rawMp3Url = await st.getDownloadUrl(youtubeVideoUrl);
+        const finalMp3Url = await st.getDownloadUrl(youtubeVideoUrl);
 
-        if (!rawMp3Url) throw new Error("فشل توليد الرابط المباشر من خوادم التشفير.");
-
-        // توليد رابط الـ Proxy الموثق
-        const host = req.headers?.host || 'tanjirodev.online';
-        const proxyDownloadUrl = `https://${host}/api/spotify-download?proxy=true&name=${encodeURIComponent(title)}&mp3url=${encodeURIComponent(rawMp3Url)}`;
+        if (!finalMp3Url) throw new Error("فشل توليد رابط التحميل.");
 
         return sendResponse(200, {
             status: "success",
@@ -186,7 +144,7 @@ export default async function handler(req, res) {
             artist: artist,
             image: cover,
             youtube_source: youtubeVideoUrl,
-            download_url: proxyDownloadUrl, 
+            download_url: finalMp3Url, // نرجع الرابط المباشر الصافي و Lovable يتكفل بالـ Blob السريع!
             dev: "Tanjiro ✨"
         });
 
