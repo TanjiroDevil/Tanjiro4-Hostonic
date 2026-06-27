@@ -10,9 +10,11 @@ import { SpotifySearchPage } from './pages/SpotifySearchPage';
 import { DownloadsHubPage } from './pages/DownloadsHubPage';
 import { FacebookDownloadPage } from './pages/FacebookDownloadPage';
 import { InstagramDownloadPage } from './pages/InstagramDownloadPage';
+import { TikTokDownloadPage } from './pages/TikTokDownloadPage';
 import { AuthPage } from './pages/AuthPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { DocsPage } from './pages/DocsPage';
 import { AdminLayout } from './components/AdminLayout';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { AdminUsers } from './pages/admin/AdminUsers';
@@ -75,15 +77,18 @@ function App() {
         <Route index element={<HomePage />} />
         <Route path="features" element={<FeaturesPage />} />
         <Route path="apis" element={<APIsPage />} />
+        <Route path="docs" element={<DocsPage />} />
         <Route path="pricing" element={<PricingPage />} />
         <Route path="contact" element={<ContactPage />} />
         <Route path="downloads" element={<DownloadsHubPage />} />
         <Route path="downloads/spotify" element={<SpotifySearchPage />} />
         <Route path="downloads/facebook" element={<FacebookDownloadPage />} />
         <Route path="downloads/instagram" element={<InstagramDownloadPage />} />
+        <Route path="downloads/tiktok" element={<TikTokDownloadPage />} />
         <Route path="spotify-search" element={<SpotifySearchPage />} />
         <Route path="facebook-download" element={<FacebookDownloadPage />} />
         <Route path="instagram-download" element={<InstagramDownloadPage />} />
+        <Route path="tiktok-download" element={<TikTokDownloadPage />} />
         <Route path="profile" element={<ProfilePage />} />
       </Route>
 
